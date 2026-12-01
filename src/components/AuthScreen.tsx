@@ -14,37 +14,26 @@ interface AuthScreenProps {
 
 export function KlorixLogoMark({ className = 'w-8 h-8' }: { className?: string }) {
   return (
-    <svg
-      viewBox="0 0 36 36"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      className={className}
-      aria-hidden="true"
-    >
-      <rect width="36" height="36" rx="10" fill="url(#klorix-bg)" />
-      <path
-        d="M11 10.5V25.5M11 18L22.5 10.5M15.5 15.2L24.5 25.5"
-        stroke="white"
-        strokeWidth="2.6"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <defs>
-        <linearGradient id="klorix-bg" x1="0" y1="0" x2="36" y2="36" gradientUnits="userSpaceOnUse">
-          <stop stopColor="#6366F1" />
-          <stop offset="1" stopColor="#7C3AED" />
-        </linearGradient>
-      </defs>
-    </svg>
+    <img
+      src="/assets/aistudio/KLogo_8b62477f.png"
+      alt="Klorix Panel icon"
+      referrerPolicy="no-referrer"
+      className={`${className} object-contain shrink-0 select-none`}
+    />
   );
 }
 
 export function KlorixWordmark({ className = 'h-7' }: { className?: string }) {
   return (
-    <span className={`inline-flex items-center gap-2.5 ${className}`}>
-      <KlorixLogoMark className="w-7 h-7 shrink-0" />
-      <span className="font-display font-bold text-base tracking-tight text-white whitespace-nowrap">
-        Klorix Panel
+    <span className="inline-flex items-center gap-2 shrink-0 select-none">
+      <img
+        src="/assets/aistudio/Logo_3bc2080d.png"
+        alt="Klorix Panel"
+        referrerPolicy="no-referrer"
+        className={`${className} w-auto object-contain`}
+      />
+      <span className="font-display text-xs font-semibold tracking-wider text-slate-400 uppercase whitespace-nowrap">
+        Panel
       </span>
     </span>
   );
@@ -150,11 +139,8 @@ export function AuthScreen({ onAuthNotice }: AuthScreenProps) {
           {/* Left Column: Editorial Product Narrative */}
           <div className="lg:col-span-7 flex flex-col justify-between space-y-10 py-2">
             <div className="space-y-8">
-              <div className="flex items-center gap-3">
-                <KlorixLogoMark className="w-9 h-9" />
-                <span className="font-display font-bold text-xl tracking-tight text-white">
-                  Klorix Panel
-                </span>
+              <div className="flex items-center">
+                <KlorixWordmark className="h-9" />
               </div>
 
               <div className="space-y-4 max-w-xl">

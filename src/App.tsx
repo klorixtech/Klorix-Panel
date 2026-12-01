@@ -368,9 +368,17 @@ function KlorixAppInner() {
   // Loading Splash
   if (!authReady) {
     return (
-      <div className="min-h-screen bg-[#07090F] flex flex-col items-center justify-center gap-3 text-slate-300">
-        <Loader2 className="w-7 h-7 animate-spin text-indigo-500" />
-        <p className="text-sm font-medium">Loading Klorix Panel...</p>
+      <div className="min-h-screen bg-[#07090F] flex flex-col items-center justify-center gap-4 text-slate-300">
+        <img
+          src="/assets/aistudio/KLogo_8b62477f.png"
+          alt="Klorix Panel"
+          referrerPolicy="no-referrer"
+          className="w-12 h-12 object-contain"
+        />
+        <div className="flex items-center gap-2 text-sm font-medium text-slate-300">
+          <Loader2 className="w-4 h-4 animate-spin text-indigo-400" />
+          <span>Loading Klorix Panel...</span>
+        </div>
       </div>
     );
   }
@@ -458,6 +466,12 @@ function KlorixAppInner() {
             >
               <Menu className="w-5 h-5" />
             </button>
+            <img
+              src="/assets/aistudio/KLogo_8b62477f.png"
+              alt="Klorix"
+              referrerPolicy="no-referrer"
+              className="lg:hidden w-6 h-6 object-contain shrink-0"
+            />
             <span className="text-sm font-medium text-slate-300 truncate">
               {TAB_LABELS[safeTab]}
             </span>
