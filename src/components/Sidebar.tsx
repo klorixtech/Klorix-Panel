@@ -5,6 +5,7 @@ import {
   Layers,
   ClipboardList,
   Wallet,
+  Code2,
   BarChart3,
   RefreshCw,
   Sliders,
@@ -14,10 +15,12 @@ import {
   Database,
   LogOut,
   X,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import type { TabKey, UserProfile } from '../types/smm';
 import { formatUsdCompact } from '../lib/platforms';
-import { KlorixWordmark } from './AuthScreen';
+import { KlorixLogoMark, KlorixWordmark } from './AuthScreen';
 
 interface SidebarProps {
   profile: UserProfile;
@@ -27,6 +30,8 @@ interface SidebarProps {
   servicesCount: number;
   mobileOpen: boolean;
   onCloseMobile: () => void;
+  collapsed: boolean;
+  onToggleCollapse: () => void;
   onSignOut: () => void;
 }
 
@@ -45,13 +50,15 @@ export function Sidebar({
   servicesCount,
   mobileOpen,
   onCloseMobile,
+  collapsed,
+  onToggleCollapse,
   onSignOut,
 }: SidebarProps) {
   const isAdmin = profile.role === 'admin';
 
   const userItems: NavItem[] = [
-    { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { key: 'new-order', label: 'New Order', icon: ShoppingCart },
+    { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     {
       key: 'services',
       label: 'Services',
@@ -60,6 +67,7 @@ export function Sidebar({
     },
     { key: 'orders', label: 'My Orders', icon: ClipboardList },
     { key: 'add-funds', label: 'Add Funds', icon: Wallet },
+    { key: 'api-docs', label: 'Reseller API', icon: Code2 },
   ];
 
   const adminItems: NavItem[] = [
@@ -82,9 +90,17 @@ export function Sidebar({
     onCloseMobile();
   };
 
-  const renderNavSection = (title: string, items: NavItem[]) => (
+  const initials = (profile.displayName || profile.email || 'K')
+    .slice(0, 2)
+    .toUpperCase();
+
+  const renderNavSection = (title: string, items: NavItem[], isCompact: boolean) => (
     <div className="space-y-1">
-      <p className="px-3 pb-1.5 text-xs font-medium text-slate-500">{title}</p>
+      {!isCompact && (
+        <p className="px-3 pb-1.5 text-[11px] font-semibold text-slate-500 tracking-wide">
+          {title}
+        </p>
+      )}
       {items.map((item) => {
         const Icon = item.icon;
         const active = activeTab === item.key;
@@ -92,23 +108,30 @@ export function Sidebar({
           <button
             key={item.key}
             type="button"
+            title={isCompact ? item.label : undefined}
             onClick={() => handleNav(item.key)}
-            className={`w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors cursor-pointer whitespace-nowrap ${
+            className={`w-full flex items-center ${
+              isCompact ? 'justify-center px-2' : 'justify-between px-3'
+            } gap-2.5 py-2.5 rounded-xl text-sm font-medium transition-all cursor-pointer whitespace-nowrap ${
               active
-                ? 'bg-indigo-600/18 text-white border border-indigo-500/30'
-                : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50 border border-transparent'
+                ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-md shadow-indigo-600/20'
+                : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/60'
             }`}
           >
             <span className="flex items-center gap-2.5 min-w-0 truncate">
               <Icon
-                className={`w-4 h-4 shrink-0 ${active ? 'text-indigo-400' : 'text-slate-500'}`}
+                className={`w-4 h-4 shrink-0 ${active ? 'text-white' : 'text-slate-400'}`}
               />
-              <span className="truncate">{item.label}</span>
+              {!isCompact && <span className="truncate">{item.label}</span>}
             </span>
-            {item.meta && (
+            {!isCompact && item.meta && (
               <span
                 className={`text-xs font-mono tabular-nums shrink-0 ${
-                  item.key === 'admin-deposits' ? 'text-amber-400 font-semibold' : 'text-slate-500'
+                  active
+                    ? 'text-indigo-100 font-semibold'
+                    : item.key === 'admin-deposits'
+                      ? 'text-amber-400 font-semibold'
+                      : 'text-slate-500'
                 }`}
               >
                 {item.meta}
@@ -120,68 +143,92 @@ export function Sidebar({
     </div>
   );
 
-  const sidebarContent = (
-    <div className="h-full flex flex-col bg-[#0B0F1A] border-r border-slate-800/80 w-[264px]">
-      {/* Brand header */}
-      <div className="h-16 px-5 flex items-center justify-between border-b border-slate-800/70 shrink-0">
-        <div className="flex items-center min-w-0">
+  const buildSidebarContent = (isCompact: boolean) => (
+    <div
+      className={`h-full flex flex-col bg-[#0B0F1A] border-r border-slate-800/80 transition-all duration-200 relative ${
+        isCompact ? 'w-[76px]' : 'w-[252px]'
+      }`}
+    >
+      {/* Desktop Collapse Toggle Button (like SMMGen) */}
+      <button
+        type="button"
+        onClick={onToggleCollapse}
+        aria-label={isCompact ? 'Expand sidebar' : 'Collapse sidebar'}
+        className="hidden lg:flex items-center justify-center w-6 h-6 rounded-full bg-[#141B2D] hover:bg-indigo-600 border border-slate-700 text-slate-300 hover:text-white absolute -right-3 top-5 z-40 transition-colors cursor-pointer shadow-md"
+      >
+        {isCompact ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronLeft className="w-3.5 h-3.5" />}
+      </button>
+
+      {/* Brand Header */}
+      <div
+        className={`h-16 flex items-center border-b border-slate-800/70 shrink-0 ${
+          isCompact ? 'justify-center px-2' : 'justify-between px-4'
+        }`}
+      >
+        {isCompact ? (
+          <KlorixLogoMark className="w-8 h-8" />
+        ) : (
           <KlorixWordmark className="h-7" />
-        </div>
-        <button
-          type="button"
-          onClick={onCloseMobile}
-          aria-label="Close navigation"
-          className="lg:hidden p-1.5 text-slate-400 hover:text-white rounded-lg"
-        >
-          <X className="w-5 h-5" />
-        </button>
+        )}
+        {!isCompact && (
+          <button
+            type="button"
+            onClick={onCloseMobile}
+            aria-label="Close navigation"
+            className="lg:hidden p-1.5 text-slate-400 hover:text-white rounded-lg"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        )}
       </div>
 
-      {/* USD Wallet Balance Box */}
-      <div className="px-4 py-4 border-b border-slate-800/70 shrink-0">
-        <div className="rounded-xl bg-slate-900/90 border border-slate-800 p-3.5">
-          <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>Wallet Balance</span>
-            <span className="font-mono text-indigo-400">USD</span>
+      {/* Compact Profile + USD Balance Card (inspired by screenshot) */}
+      <div className={`${isCompact ? 'px-2 py-3' : 'px-3.5 py-3.5'} border-b border-slate-800/70 shrink-0`}>
+        {isCompact ? (
+          <button
+            type="button"
+            onClick={() => handleNav('add-funds')}
+            title={`Balance: ${formatUsdCompact(profile.balanceUsd)} USD`}
+            className="w-full py-2 rounded-xl bg-slate-900 border border-slate-800 text-center font-mono text-[10px] font-bold text-amber-400 tabular-nums cursor-pointer"
+          >
+            ${profile.balanceUsd.toFixed(2)}
+          </button>
+        ) : (
+          <div className="rounded-xl bg-[#111728] border border-slate-800/90 p-3.5 text-center space-y-2">
+            <div className="w-11 h-11 rounded-full bg-gradient-to-br from-indigo-500 to-violet-600 mx-auto flex items-center justify-center font-display font-bold text-sm text-white">
+              {initials}
+            </div>
+            <div>
+              <span className="inline-block px-3 py-0.5 rounded-full bg-amber-400 text-slate-950 font-mono text-xs font-bold tabular-nums">
+                {formatUsdCompact(profile.balanceUsd)}
+              </span>
+              <p className="text-xs font-semibold text-white truncate mt-1.5">
+                {profile.displayName || profile.email.split('@')[0]}
+              </p>
+              <p className="text-[11px] text-slate-400 truncate">
+                {isAdmin ? 'Administrator' : 'Member'}
+              </p>
+            </div>
           </div>
-          <div className="mt-1.5 flex items-baseline justify-between gap-2">
-            <span className="font-mono text-xl font-semibold text-white tabular-nums">
-              {formatUsdCompact(profile.balanceUsd)}
-            </span>
-            <button
-              type="button"
-              onClick={() => handleNav('add-funds')}
-              className="text-xs font-medium text-indigo-400 hover:text-indigo-300 transition-colors whitespace-nowrap cursor-pointer"
-            >
-              + Add Funds
-            </button>
-          </div>
-        </div>
+        )}
       </div>
 
       {/* Scrollable Navigation Links */}
-      <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-6">
-        {renderNavSection('Client Panel', userItems)}
-        {isAdmin && renderNavSection('Admin Control', adminItems)}
+      <nav className={`flex-1 overflow-y-auto ${isCompact ? 'px-2' : 'px-3'} py-4 space-y-5`}>
+        {renderNavSection('Client Panel', userItems, isCompact)}
+        {isAdmin && renderNavSection('Admin Control', adminItems, isCompact)}
       </nav>
 
-      {/* Account Footer */}
-      <div className="p-4 border-t border-slate-800/70 shrink-0 space-y-3">
-        <div className="min-w-0">
-          <p className="text-sm font-medium text-slate-100 truncate">
-            {profile.displayName || 'Account'}
-          </p>
-          <p className="text-xs text-slate-400 truncate mt-0.5">
-            {profile.email} · {isAdmin ? 'Admin' : 'Member'}
-          </p>
-        </div>
+      {/* Sign Out Footer */}
+      <div className={`${isCompact ? 'p-2' : 'p-3.5'} border-t border-slate-800/70 shrink-0`}>
         <button
           type="button"
           onClick={onSignOut}
+          title={isCompact ? 'Sign Out' : undefined}
           className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-medium text-slate-300 hover:text-white transition-colors cursor-pointer"
         >
-          <LogOut className="w-3.5 h-3.5" />
-          Sign Out
+          <LogOut className="w-3.5 h-3.5 shrink-0" />
+          {!isCompact && <span>Sign Out</span>}
         </button>
       </div>
     </div>
@@ -189,10 +236,10 @@ export function Sidebar({
 
   return (
     <>
-      {/* Desktop fixed sidebar */}
-      <aside className="hidden lg:block fixed inset-y-0 left-0 z-30">{sidebarContent}</aside>
+      <aside className="hidden lg:block fixed inset-y-0 left-0 z-30">
+        {buildSidebarContent(collapsed)}
+      </aside>
 
-      {/* Mobile slide-over drawer */}
       {mobileOpen && (
         <div className="lg:hidden fixed inset-0 z-40 flex">
           <div
@@ -200,7 +247,7 @@ export function Sidebar({
             onClick={onCloseMobile}
             aria-hidden="true"
           />
-          <div className="relative z-50 h-full">{sidebarContent}</div>
+          <div className="relative z-50 h-full">{buildSidebarContent(false)}</div>
         </div>
       )}
     </>

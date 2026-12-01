@@ -52,7 +52,7 @@ export function AdminProviderSyncView({
   onToast,
 }: AdminProviderSyncViewProps) {
   const [providerName, setProviderName] = useState(provider.providerName || 'SMMGen');
-  const [apiUrl, setApiUrl] = useState(provider.apiUrl || 'https://smmgen.com/api/v2');
+  const [apiUrl, setApiUrl] = useState(provider.apiUrl || 'https://my.smmgen.com/api/v2');
   const [apiKey, setApiKey] = useState(provider.apiKey || '');
   const [showKey, setShowKey] = useState(false);
   const [removeDiscontinued, setRemoveDiscontinued] = useState(true);

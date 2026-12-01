@@ -1,13 +1,23 @@
 export type UserRole = 'user' | 'admin';
 
 export type PlatformKey =
-  | 'facebook'
   | 'instagram'
-  | 'tiktok'
+  | 'facebook'
   | 'youtube'
-  | 'telegram'
   | 'twitter'
   | 'spotify'
+  | 'tiktok'
+  | 'telegram'
+  | 'linkedin'
+  | 'discord'
+  | 'threads'
+  | 'whatsapp'
+  | 'snapchat'
+  | 'twitch'
+  | 'pinterest'
+  | 'soundcloud'
+  | 'reddit'
+  | 'website'
   | 'other';
 
 export interface UserProfile {
@@ -18,6 +28,7 @@ export interface UserProfile {
   balanceUsd: number;
   totalSpentUsd: number;
   totalOrders: number;
+  apiKey?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -101,6 +112,7 @@ export interface OrderRecord {
   status: string;
   startCount: string;
   remains: string;
+  source?: 'web' | 'api';
   createdAt: number;
   updatedAt: number;
 }
@@ -156,6 +168,7 @@ export type TabKey =
   | 'services'
   | 'orders'
   | 'add-funds'
+  | 'api-docs'
   | 'admin-overview'
   | 'admin-provider'
   | 'admin-pricing'

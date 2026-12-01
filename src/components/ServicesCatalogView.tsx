@@ -5,8 +5,9 @@ import {
   calculateSellingRate,
   formatUsd,
   PLATFORM_MAP,
-  PLATFORMS,
 } from '../lib/platforms';
+import { PlatformGrid } from './PlatformGrid';
+import { PlatformIcon } from './PlatformIcon';
 
 interface ServicesCatalogViewProps {
   services: SmmService[];
@@ -40,7 +41,6 @@ export function ServicesCatalogView({
     });
   }, [enabledServices, selectedPlatform, search]);
 
-  // Group cleanly by Platform -> Category for serial structured reading
   const groupedByCategory = useMemo(() => {
     const slice = filtered.slice(0, visibleLimit);
     const groups: { key: string; platform: PlatformKey; category: string; items: SmmService[] }[] =
@@ -66,7 +66,7 @@ export function ServicesCatalogView({
   }, [filtered, visibleLimit]);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5 w-full">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <p className="text-xs text-slate-400">
@@ -76,7 +76,7 @@ export function ServicesCatalogView({
             Services Catalog
           </h1>
         </div>
-        <div className="relative w-full sm:w-80">
+        <div className="relative w-full sm:w-96">
           <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
             type="text"
@@ -85,50 +85,22 @@ export function ServicesCatalogView({
               setSearch(e.target.value);
               setVisibleLimit(120);
             }}
-            placeholder="Filter by service, category, or ID..."
-            className="w-full rounded-xl bg-slate-900/90 border border-slate-800 pl-10 pr-4 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500 transition-colors"
+            placeholder="Filter by service name, category, or ID..."
+            className="w-full rounded-xl bg-slate-900/90 border border-slate-800 pl-10 pr-4 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500 transition-colors"
           />
         </div>
       </div>
 
-      {/* Platform Filter Tabs */}
-      <div className="flex flex-wrap items-center gap-1.5 p-1.5 rounded-xl bg-slate-900/90 border border-slate-800/90">
-        <button
-          type="button"
-          onClick={() => {
-            setSelectedPlatform('all');
-            setVisibleLimit(120);
-          }}
-          className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
-            selectedPlatform === 'all'
-              ? 'bg-indigo-600 text-white'
-              : 'text-slate-400 hover:text-slate-100'
-          }`}
-        >
-          All Platforms ({enabledServices.length})
-        </button>
-        {PLATFORMS.map((p) => {
-          const count = enabledServices.filter((s) => s.platform === p.key).length;
-          if (count === 0) return null;
-          return (
-            <button
-              key={p.key}
-              type="button"
-              onClick={() => {
-                setSelectedPlatform(p.key);
-                setVisibleLimit(120);
-              }}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                selectedPlatform === p.key
-                  ? 'bg-indigo-600 text-white'
-                  : 'text-slate-400 hover:text-slate-100'
-              }`}
-            >
-              {p.shortLabel} ({count})
-            </button>
-          );
-        })}
-      </div>
+      {/* Full-Width Visual Platform Tile Grid */}
+      <PlatformGrid
+        services={enabledServices}
+        selectedPlatform={selectedPlatform}
+        onSelect={(p) => {
+          setSelectedPlatform(p);
+          setVisibleLimit(120);
+        }}
+        showEmptyPlatforms={false}
+      />
 
       {groupedByCategory.length === 0 ? (
         <div className="glass-surface rounded-2xl p-12 text-center space-y-3">
@@ -137,20 +109,21 @@ export function ServicesCatalogView({
           <p className="text-xs text-slate-500">
             {enabledServices.length === 0
               ? 'No services have been synced from the SMM provider yet.'
-              : 'Try adjusting your platform tab or search keyword.'}
+              : 'Try adjusting your platform tile or search keyword.'}
           </p>
         </div>
       ) : (
-        <div className="space-y-6">
+        <div className="space-y-5">
           {groupedByCategory.map((group) => {
             const meta = PLATFORM_MAP[group.platform];
             return (
-              <section
-                key={group.key}
-                className="glass-surface rounded-2xl overflow-hidden"
-              >
-                <div className="px-6 py-3.5 border-b border-slate-800/80 flex flex-wrap items-center justify-between gap-2 bg-slate-900/50">
-                  <div className="flex items-center gap-2 min-w-0">
+              <section key={group.key} className="glass-surface rounded-2xl overflow-hidden">
+                <div className="px-5 py-3.5 border-b border-slate-800/80 flex flex-wrap items-center justify-between gap-2 bg-slate-900/60">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <PlatformIcon
+                      platform={group.platform}
+                      className={`w-4 h-4 shrink-0 ${meta.accentClass}`}
+                    />
                     <span className={`text-xs font-semibold ${meta.accentClass} shrink-0`}>
                       {meta.label}
                     </span>
@@ -170,7 +143,7 @@ export function ServicesCatalogView({
                   <table className="w-full text-left border-collapse">
                     <thead>
                       <tr className="border-b border-slate-800/70 text-xs font-medium text-slate-400">
-                        <th className="py-2.5 px-6 w-24">ID</th>
+                        <th className="py-2.5 px-5 w-24">ID</th>
                         <th className="py-2.5 px-4">Service Name</th>
                         <th className="py-2.5 px-4 text-right whitespace-nowrap">
                           Rate / 1K (USD)
@@ -181,7 +154,7 @@ export function ServicesCatalogView({
                           </th>
                         )}
                         <th className="py-2.5 px-4 text-right whitespace-nowrap">Min / Max</th>
-                        <th className="py-2.5 px-6 text-right w-32">Action</th>
+                        <th className="py-2.5 px-5 text-right w-32">Action</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-800/50 text-xs sm:text-sm">
@@ -195,7 +168,7 @@ export function ServicesCatalogView({
                             key={svc.serviceId}
                             className="hover:bg-slate-800/30 transition-colors"
                           >
-                            <td className="py-3 px-6 font-mono text-xs text-slate-400 tabular-nums">
+                            <td className="py-3 px-5 font-mono text-xs text-slate-400 tabular-nums">
                               #{svc.providerServiceId}
                             </td>
                             <td className="py-3 px-4">
@@ -217,7 +190,7 @@ export function ServicesCatalogView({
                             <td className="py-3 px-4 text-right font-mono text-xs text-slate-300 tabular-nums whitespace-nowrap">
                               {svc.min.toLocaleString()} / {svc.max.toLocaleString()}
                             </td>
-                            <td className="py-3 px-6 text-right">
+                            <td className="py-3 px-5 text-right">
                               <button
                                 type="button"
                                 onClick={() => onOrderService(svc.serviceId)}

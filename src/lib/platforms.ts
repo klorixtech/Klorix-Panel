@@ -10,13 +10,6 @@ export interface PlatformMeta {
 
 export const PLATFORMS: PlatformMeta[] = [
   {
-    key: 'facebook',
-    label: 'Facebook',
-    shortLabel: 'Facebook',
-    accentClass: 'text-blue-400',
-    keywords: ['facebook', 'fb ', 'fb-', 'fb_', 'fb.', 'facebook.com', 'page likes', 'fb reels'],
-  },
-  {
     key: 'instagram',
     label: 'Instagram',
     shortLabel: 'Instagram',
@@ -24,11 +17,11 @@ export const PLATFORMS: PlatformMeta[] = [
     keywords: ['instagram', 'insta', 'ig ', 'ig-', 'ig_', 'igtv', 'instagram.com'],
   },
   {
-    key: 'tiktok',
-    label: 'TikTok',
-    shortLabel: 'TikTok',
-    accentClass: 'text-cyan-400',
-    keywords: ['tiktok', 'tik tok', 'tik-tok', 'tt ', 'tiktok.com'],
+    key: 'facebook',
+    label: 'Facebook',
+    shortLabel: 'Facebook',
+    accentClass: 'text-blue-400',
+    keywords: ['facebook', 'fb ', 'fb-', 'fb_', 'fb.', 'facebook.com', 'page likes', 'fb reels'],
   },
   {
     key: 'youtube',
@@ -38,17 +31,10 @@ export const PLATFORMS: PlatformMeta[] = [
     keywords: ['youtube', 'yt ', 'yt-', 'shorts', 'watch time', 'youtube.com', 'youtu.be'],
   },
   {
-    key: 'telegram',
-    label: 'Telegram',
-    shortLabel: 'Telegram',
-    accentClass: 'text-sky-400',
-    keywords: ['telegram', 'tg ', 't.me', 'channel members'],
-  },
-  {
     key: 'twitter',
-    label: 'X / Twitter',
-    shortLabel: 'X / Twitter',
-    accentClass: 'text-slate-200',
+    label: 'Twitter / X',
+    shortLabel: 'Twitter',
+    accentClass: 'text-sky-300',
     keywords: ['twitter', 'tweet', 'retweet', 'x.com', 'x followers', 'x likes', 'x views'],
   },
   {
@@ -56,13 +42,97 @@ export const PLATFORMS: PlatformMeta[] = [
     label: 'Spotify',
     shortLabel: 'Spotify',
     accentClass: 'text-emerald-400',
-    keywords: ['spotify', 'soundcloud', 'apple music', 'audiomack'],
+    keywords: ['spotify', 'apple music', 'audiomack', 'deezer'],
+  },
+  {
+    key: 'tiktok',
+    label: 'TikTok',
+    shortLabel: 'TikTok',
+    accentClass: 'text-cyan-400',
+    keywords: ['tiktok', 'tik tok', 'tik-tok', 'tt ', 'tiktok.com'],
+  },
+  {
+    key: 'telegram',
+    label: 'Telegram',
+    shortLabel: 'Telegram',
+    accentClass: 'text-sky-400',
+    keywords: ['telegram', 'tg ', 't.me', 'channel members'],
+  },
+  {
+    key: 'linkedin',
+    label: 'LinkedIn',
+    shortLabel: 'LinkedIn',
+    accentClass: 'text-blue-300',
+    keywords: ['linkedin', 'linked in'],
+  },
+  {
+    key: 'discord',
+    label: 'Discord',
+    shortLabel: 'Discord',
+    accentClass: 'text-indigo-400',
+    keywords: ['discord', 'server boost', 'nitro'],
+  },
+  {
+    key: 'threads',
+    label: 'Threads',
+    shortLabel: 'Threads',
+    accentClass: 'text-slate-200',
+    keywords: ['threads', 'threads.net'],
+  },
+  {
+    key: 'whatsapp',
+    label: 'WhatsApp',
+    shortLabel: 'WhatsApp',
+    accentClass: 'text-green-400',
+    keywords: ['whatsapp', 'wa channel'],
+  },
+  {
+    key: 'snapchat',
+    label: 'Snapchat',
+    shortLabel: 'Snapchat',
+    accentClass: 'text-yellow-300',
+    keywords: ['snapchat', 'snap '],
+  },
+  {
+    key: 'twitch',
+    label: 'Twitch',
+    shortLabel: 'Twitch',
+    accentClass: 'text-purple-400',
+    keywords: ['twitch', 'kick '],
+  },
+  {
+    key: 'pinterest',
+    label: 'Pinterest',
+    shortLabel: 'Pinterest',
+    accentClass: 'text-rose-400',
+    keywords: ['pinterest', 'pin '],
+  },
+  {
+    key: 'soundcloud',
+    label: 'SoundCloud',
+    shortLabel: 'SoundCloud',
+    accentClass: 'text-orange-400',
+    keywords: ['soundcloud'],
+  },
+  {
+    key: 'reddit',
+    label: 'Reddit',
+    shortLabel: 'Reddit',
+    accentClass: 'text-orange-300',
+    keywords: ['reddit', 'upvote', 'subreddit'],
+  },
+  {
+    key: 'website',
+    label: 'Website Traffic',
+    shortLabel: 'Website Traffic',
+    accentClass: 'text-teal-300',
+    keywords: ['website traffic', 'web traffic', 'google traffic', 'seo', 'organic traffic', 'visitors'],
   },
   {
     key: 'other',
-    label: 'Other Platforms',
-    shortLabel: 'Other',
-    accentClass: 'text-indigo-400',
+    label: 'Others',
+    shortLabel: 'Others',
+    accentClass: 'text-slate-300',
     keywords: [],
   },
 ];
@@ -75,23 +145,55 @@ export const PLATFORM_MAP: Record<PlatformKey, PlatformMeta> = PLATFORMS.reduce(
   {} as Record<PlatformKey, PlatformMeta>
 );
 
+export function emptyPlatformCounts(): Record<PlatformKey, number> {
+  return {
+    instagram: 0,
+    facebook: 0,
+    youtube: 0,
+    twitter: 0,
+    spotify: 0,
+    tiktok: 0,
+    telegram: 0,
+    linkedin: 0,
+    discord: 0,
+    threads: 0,
+    whatsapp: 0,
+    snapchat: 0,
+    twitch: 0,
+    pinterest: 0,
+    soundcloud: 0,
+    reddit: 0,
+    website: 0,
+    other: 0,
+  };
+}
+
 /**
  * Classifies an SMM provider service into a clean platform section
- * (Facebook, Instagram, TikTok, YouTube, Telegram, X/Twitter, Spotify, or Other).
+ * (Instagram, Facebook, YouTube, Twitter, Spotify, TikTok, Telegram, LinkedIn, etc.).
  */
 export function detectPlatform(category: string, name: string): PlatformKey {
   const haystack = `${category} ${name}`.toLowerCase();
 
-  // Check explicit platform names first in priority order
-  if (/\b(facebook|fb)\b|facebook/i.test(haystack)) return 'facebook';
   if (/\b(instagram|insta|ig|igtv)\b|instagram/i.test(haystack)) return 'instagram';
-  if (/\b(tiktok|tik\s?tok)\b|tiktok/i.test(haystack)) return 'tiktok';
+  if (/\b(facebook|fb)\b|facebook/i.test(haystack)) return 'facebook';
   if (/\b(youtube|yt)\b|youtube/i.test(haystack)) return 'youtube';
+  if (/\b(tiktok|tik\s?tok)\b|tiktok/i.test(haystack)) return 'tiktok';
   if (/\b(telegram|tg)\b|telegram/i.test(haystack)) return 'telegram';
   if (/\b(twitter|tweet|retweet)\b|\bx\s+(followers|likes|views|retweets|comments|impressions)\b/i.test(haystack)) {
     return 'twitter';
   }
-  if (/\b(spotify|soundcloud|apple\s?music)\b|spotify/i.test(haystack)) return 'spotify';
+  if (/\b(spotify|apple\s?music|deezer|audiomack)\b|spotify/i.test(haystack)) return 'spotify';
+  if (/\b(linkedin)\b|linkedin/i.test(haystack)) return 'linkedin';
+  if (/\b(discord)\b|discord/i.test(haystack)) return 'discord';
+  if (/\b(threads)\b|threads\.net/i.test(haystack)) return 'threads';
+  if (/\b(whatsapp)\b|whatsapp/i.test(haystack)) return 'whatsapp';
+  if (/\b(snapchat)\b|snapchat/i.test(haystack)) return 'snapchat';
+  if (/\b(twitch|kick)\b|twitch/i.test(haystack)) return 'twitch';
+  if (/\b(pinterest)\b|pinterest/i.test(haystack)) return 'pinterest';
+  if (/\b(soundcloud)\b|soundcloud/i.test(haystack)) return 'soundcloud';
+  if (/\b(reddit|subreddit)\b|reddit/i.test(haystack)) return 'reddit';
+  if (/\b(website\s?traffic|web\s?traffic|seo|google\s?traffic)\b/i.test(haystack)) return 'website';
 
   for (const p of PLATFORMS) {
     if (p.key === 'other') continue;
@@ -103,10 +205,6 @@ export function detectPlatform(category: string, name: string): PlatformKey {
   return 'other';
 }
 
-/**
- * Computes selling rate per 1,000 in USD given base provider rate and profit margin %.
- * Example: providerRate = 1.00, profitMarginPercent = 5 => 1.0500
- */
 export function calculateSellingRate(providerRate: number, profitMarginPercent: number): number {
   const safeBase = Number.isFinite(providerRate) && providerRate >= 0 ? providerRate : 0;
   const safeMargin = Number.isFinite(profitMarginPercent) && profitMarginPercent >= 0 ? profitMarginPercent : 0;

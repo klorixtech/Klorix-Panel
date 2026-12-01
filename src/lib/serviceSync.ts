@@ -1,7 +1,7 @@
 import { collection, doc, getDocs, setDoc, writeBatch } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from './firebase';
 import { smmApiClient } from './apiClient';
-import { detectPlatform, sanitizeFirestoreId } from './platforms';
+import { detectPlatform, emptyPlatformCounts, PLATFORMS, sanitizeFirestoreId } from './platforms';
 import type {
   PlatformKey,
   RawProviderService,
@@ -10,29 +10,7 @@ import type {
   SyncProgress,
 } from '../types/smm';
 
-const PLATFORM_ORDER: PlatformKey[] = [
-  'facebook',
-  'instagram',
-  'tiktok',
-  'youtube',
-  'telegram',
-  'twitter',
-  'spotify',
-  'other',
-];
-
-function emptyPlatformCounts(): Record<PlatformKey, number> {
-  return {
-    facebook: 0,
-    instagram: 0,
-    tiktok: 0,
-    youtube: 0,
-    telegram: 0,
-    twitter: 0,
-    spotify: 0,
-    other: 0,
-  };
-}
+const PLATFORM_ORDER: PlatformKey[] = PLATFORMS.map((p) => p.key);
 
 function toBool(val: unknown): boolean {
   if (typeof val === 'boolean') return val;
