@@ -53,10 +53,16 @@ export function AdminFirebaseSetupView({ onToast }: AdminFirebaseSetupViewProps)
             <li>
               In Vercel → Project Settings → Environment Variables, add:
               <div className="mt-2 rounded-xl bg-slate-950/80 border border-slate-800 p-3 font-mono text-[11px] text-indigo-300 space-y-1">
-                <div>SMM_API_URL=https://smmgen.com/api/v2</div>
+                <div>SMM_API_URL=https://my.smmgen.com/api/v2</div>
                 <div>SMM_API_KEY=your_provider_api_key</div>
-                <div>CRON_SECRET=any_random_secret_string</div>
+                <div>FIREBASE_CLIENT_EMAIL=firebase-adminsdk-...@klorix-panel.iam.gserviceaccount.com</div>
+                <div>FIREBASE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n"</div>
               </div>
+              <p className="mt-1.5 text-[11px] text-slate-400">
+                (<span className="font-mono">FIREBASE_CLIENT_EMAIL</span> &amp;{' '}
+                <span className="font-mono">FIREBASE_PRIVATE_KEY</span> power external Reseller API{' '}
+                <span className="font-mono">/api/v2</span> requests from child panels.)
+              </p>
             </li>
             <li>
               Add your deployed Vercel domain (e.g. <span className="font-mono">your-app.vercel.app</span>)

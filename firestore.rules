@@ -109,6 +109,12 @@ service cloud.firestore {
               && incoming().displayName is string && incoming().displayName.size() <= 120
             )
             ||
+            // Reseller API key rotation (strictly 40-char lowercase hex)
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly(['apiKey', 'updatedAt'])
+              && incoming().apiKey is string && incoming().apiKey.matches('^[a-f0-9]{40}$')
+            )
+            ||
             // Order balance deduction (users can only decrease balance, never self-credit)
             (
               incoming().diff(existing()).affectedKeys().hasOnly(['balanceUsd', 'totalSpentUsd', 'totalOrders', 'updatedAt'])
@@ -186,6 +192,20 @@ service cloud.firestore {
       allow get: if isValidId(logId) && isAdmin();
       allow list: if isAdmin();
       allow create, update, delete: if isValidId(logId) && isAdmin();
+    }
+
+    // 10. Reseller API keys (strictly owner-scoped, non-enumerable)
+    match /apiKeys/{apiKey} {
+      allow get: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+      allow list: if isAdmin();
+      allow create: if isSignedIn()
+        && apiKey.matches('^[a-f0-9]{40}$')
+        && incoming().keys().hasAll(['apiKey', 'userId', 'userEmail', 'createdAt'])
+        && incoming().keys().hasOnly(['apiKey', 'userId', 'userEmail', 'createdAt'])
+        && incoming().apiKey == apiKey
+        && incoming().userId == request.auth.uid
+        && incoming().userEmail is string && incoming().userEmail.size() <= 200;
+      allow delete: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
     }
   }
 }

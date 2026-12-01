@@ -8,6 +8,9 @@ import {
 import { Eye, EyeOff, Loader2, ArrowRight, ShieldCheck, Layers, Wallet } from 'lucide-react';
 import { auth, googleProvider } from '../lib/firebase';
 
+import klorixLogoImg from '../assets/klorix-logo.png';
+import klorixIconImg from '../assets/klorix-icon.png';
+
 interface AuthScreenProps {
   onAuthNotice?: (type: 'success' | 'error' | 'info', title: string, message?: string) => void;
 }
@@ -15,9 +18,8 @@ interface AuthScreenProps {
 export function KlorixLogoMark({ className = 'w-8 h-8' }: { className?: string }) {
   return (
     <img
-      src="/assets/aistudio/KLogo_8b62477f.png"
-      alt="Klorix Panel icon"
-      referrerPolicy="no-referrer"
+      src={klorixIconImg}
+      alt="Klorix Panel"
       className={`${className} object-contain shrink-0 select-none`}
     />
   );
@@ -27,9 +29,8 @@ export function KlorixWordmark({ className = 'h-7' }: { className?: string }) {
   return (
     <span className="inline-flex items-center gap-2 shrink-0 select-none">
       <img
-        src="/assets/aistudio/Logo_3bc2080d.png"
+        src={klorixLogoImg}
         alt="Klorix Panel"
-        referrerPolicy="no-referrer"
         className={`${className} w-auto object-contain`}
       />
       <span className="font-display text-xs font-semibold tracking-wider text-slate-400 uppercase whitespace-nowrap">
@@ -134,13 +135,13 @@ export function AuthScreen({ onAuthNotice }: AuthScreenProps) {
         <div className="absolute bottom-0 right-1/4 w-[28rem] h-[28rem] rounded-full bg-violet-600/10 blur-[120px]" />
       </div>
 
-      <div className="relative z-10 w-full max-w-6xl mx-auto px-6 py-12 lg:py-16">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-stretch">
+      <div className="relative z-10 w-full max-w-[1440px] mx-auto px-5 sm:px-10 lg:px-14 py-10 lg:py-16">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-center">
           {/* Left Column: Editorial Product Narrative */}
           <div className="lg:col-span-7 flex flex-col justify-between space-y-10 py-2">
             <div className="space-y-8">
               <div className="flex items-center">
-                <KlorixWordmark className="h-9" />
+                <KlorixWordmark className="h-9 sm:h-10" />
               </div>
 
               <div className="space-y-4 max-w-xl">

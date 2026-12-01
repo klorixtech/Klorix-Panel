@@ -31,7 +31,8 @@ service cloud.firestore {
       return resource.data;
     }
 
-    // First-user bootstrap check: only the very first user ever can claim Admin
+    // First-user bootstrap check: true only if settings/system does not exist yet
+    // and the current atomic transaction creates it with the caller as adminUid
     function isClaimingFirstAdmin() {
       return isSignedIn()
         && !exists(/databases/$(database)/documents/settings/system)
@@ -39,7 +40,7 @@ service cloud.firestore {
         && getAfter(/databases/$(database)/documents/settings/system).data.adminUid == request.auth.uid;
     }
 
-    // 1. First-admin bootstrap singleton
+    // 1. System bootstrap singleton
     match /settings/system {
       allow get: if isSignedIn();
       allow create: if isSignedIn()
@@ -51,7 +52,7 @@ service cloud.firestore {
       allow update: if isAdmin();
     }
 
-    // 2. Pricing, USD/BDT exchange rate, bKash/Nagad info, and auto-sync schedule
+    // 2. Pricing, exchange rate, bKash/Nagad instructions, and auto-sync settings
     match /settings/pricing {
       allow get: if isSignedIn();
       allow create: if (isAdmin() || isClaimingFirstAdmin())
@@ -62,7 +63,7 @@ service cloud.firestore {
         && incoming().profitMarginPercent is number && incoming().profitMarginPercent >= 0 && incoming().profitMarginPercent <= 500;
     }
 
-    // 3. Admin-only SMM Provider API credentials (blocked from all normal users)
+    // 3. Admin-only Provider API credentials (strictly blocked from regular users)
     match /settings/provider {
       allow get, create, update, delete: if isAdmin();
     }
@@ -80,7 +81,7 @@ service cloud.firestore {
       allow delete: if isValidId(uid) && isAdmin() && uid != request.auth.uid;
     }
 
-    // 5. User profiles & USD wallets (PII isolated to owner or admin)
+    // 5. User profiles (PII isolated to owner or admin)
     match /users/{uid} {
       allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
       allow list: if isAdmin();
@@ -102,11 +103,19 @@ service cloud.firestore {
           && incoming().uid == existing().uid
           && incoming().role == existing().role
           && (
+            // Profile display name update
             (
               incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
               && incoming().displayName is string && incoming().displayName.size() <= 120
             )
             ||
+            // Reseller API key rotation (strictly 40-char lowercase hex)
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly(['apiKey', 'updatedAt'])
+              && incoming().apiKey is string && incoming().apiKey.matches('^[a-f0-9]{40}$')
+            )
+            ||
+            // Order balance deduction (users can only decrease balance, never self-credit)
             (
               incoming().diff(existing()).affectedKeys().hasOnly(['balanceUsd', 'totalSpentUsd', 'totalOrders', 'updatedAt'])
               && incoming().balanceUsd is number
@@ -183,6 +192,20 @@ service cloud.firestore {
       allow get: if isValidId(logId) && isAdmin();
       allow list: if isAdmin();
       allow create, update, delete: if isValidId(logId) && isAdmin();
+    }
+
+    // 10. Reseller API keys (strictly owner-scoped, non-enumerable)
+    match /apiKeys/{apiKey} {
+      allow get: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+      allow list: if isAdmin();
+      allow create: if isSignedIn()
+        && apiKey.matches('^[a-f0-9]{40}$')
+        && incoming().keys().hasAll(['apiKey', 'userId', 'userEmail', 'createdAt'])
+        && incoming().keys().hasOnly(['apiKey', 'userId', 'userEmail', 'createdAt'])
+        && incoming().apiKey == apiKey
+        && incoming().userId == request.auth.uid
+        && incoming().userEmail is string && incoming().userEmail.size() <= 200;
+      allow delete: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
     }
   }
 }

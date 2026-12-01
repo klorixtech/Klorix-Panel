@@ -22,9 +22,99 @@ function toBool(val: unknown): boolean {
   return false;
 }
 
+function escapeRegExp(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+export function parseBrandFilterTerms(raw?: string): string[] {
+  if (!raw) return [];
+  return raw
+    .split(/[,\n]+/)
+    .map((t) => t.trim())
+    .filter((t) => t.length >= 2)
+    .sort((a, b) => b.length - a.length); // longer phrases first (e.g. my.smmgen.com before smmgen)
+}
+
+/**
+ * Strips or replaces upstream SMM provider brand names (e.g., SMMGen, smmgen.com)
+ * from imported service names and category headers cleanly.
+ */
+export function cleanProviderBrandText(
+  text: string,
+  blockedWordsRaw?: string,
+  replaceWith = ''
+): string {
+  const terms = parseBrandFilterTerms(blockedWordsRaw);
+  if (terms.length === 0) return text.trim();
+
+  let cleaned = text;
+  const replacement = replaceWith.trim();
+  for (const term of terms) {
+    const regex = new RegExp(escapeRegExp(term), 'gi');
+    cleaned = cleaned.replace(regex, replacement);
+  }
+
+  // Tidy leftover empty brackets, repeated separators, or stray dashes
+  cleaned = cleaned
+    .replace(/\[\s*\]/g, '')
+    .replace(/\(\s*\)/g, '')
+    .replace(/\{\s*\}/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/^\s*[-|~•:]+\s*/, '')
+    .replace(/\s*[-|~•:]+\s*$/, '')
+    .replace(/\s+([-|~:])\s+([-|~:])\s+/g, ' $1 ')
+    .trim();
+
+  return cleaned || text.trim();
+}
+
+export async function cleanExistingCatalogBrands(
+  services: SmmService[],
+  blockedWordsRaw: string,
+  replaceWith = ''
+): Promise<number> {
+  const terms = parseBrandFilterTerms(blockedWordsRaw);
+  if (terms.length === 0) return 0;
+
+  const changed: SmmService[] = [];
+  const now = Date.now();
+
+  for (const svc of services) {
+    const nextName = cleanProviderBrandText(svc.name, blockedWordsRaw, replaceWith).slice(0, 290);
+    const nextCategory = cleanProviderBrandText(svc.category, blockedWordsRaw, replaceWith).slice(
+      0,
+      190
+    );
+    if (nextName !== svc.name || nextCategory !== svc.category) {
+      changed.push({
+        ...svc,
+        name: nextName,
+        category: nextCategory,
+        updatedAt: now,
+      });
+    }
+  }
+
+  const BATCH_SIZE = 50;
+  for (let i = 0; i < changed.length; i += BATCH_SIZE) {
+    const chunk = changed.slice(i, i + BATCH_SIZE);
+    const batch = writeBatch(db);
+    chunk.forEach((svc) => batch.set(doc(db, 'services', svc.serviceId), svc, { merge: true }));
+    try {
+      await batch.commit();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'services');
+    }
+  }
+
+  return changed.length;
+}
+
 export interface SyncOptions {
   apiUrl?: string;
   apiKey?: string;
+  brandFilterWords?: string;
+  brandReplaceWith?: string;
   triggeredBy: string;
   triggerType: 'manual' | 'auto';
   removeDiscontinued?: boolean;
@@ -50,6 +140,8 @@ export async function syncProviderServices(options: SyncOptions): Promise<SyncRe
   const {
     apiUrl,
     apiKey,
+    brandFilterWords,
+    brandReplaceWith = '',
     triggeredBy,
     triggerType,
     removeDiscontinued = true,
@@ -96,8 +188,13 @@ export async function syncProviderServices(options: SyncOptions): Promise<SyncRe
     const providerServiceId = String(raw.service ?? '').trim();
     if (!providerServiceId) continue;
 
-    const name = String(raw.name ?? `Service #${providerServiceId}`).trim().slice(0, 290);
-    const category = String(raw.category ?? 'General').trim().slice(0, 190);
+    const rawName = String(raw.name ?? `Service #${providerServiceId}`).trim();
+    const rawCategory = String(raw.category ?? 'General').trim();
+    const name = cleanProviderBrandText(rawName, brandFilterWords, brandReplaceWith).slice(0, 290);
+    const category = cleanProviderBrandText(rawCategory, brandFilterWords, brandReplaceWith).slice(
+      0,
+      190
+    );
     const platform = detectPlatform(category, name);
     const providerRate = Math.max(0, Number(raw.rate) || 0);
     const min = Math.max(1, Math.floor(Number(raw.min) || 1));

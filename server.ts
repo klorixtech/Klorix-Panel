@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer as createViteServer } from 'vite';
 import { handleSmmProxy, type SmmProxyRequestBody } from './api/smm.ts';
+import { handleResellerApiV2 } from './api/v2.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -13,6 +14,7 @@ async function startServer() {
   const PORT = Number(process.env.PORT || 3000);
 
   app.use(express.json({ limit: '2mb' }));
+  app.use(express.urlencoded({ extended: false, limit: '2mb' }));
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, service: 'klorix-panel' });
@@ -26,6 +28,24 @@ async function startServer() {
     } catch (err) {
       res.status(400).json({
         error: err instanceof Error ? err.message : 'Invalid request payload.',
+      });
+    }
+  });
+
+  app.all('/api/v2', async (req, res) => {
+    if (req.method !== 'POST' && req.method !== 'GET') {
+      res.status(405).json({ error: 'Method not allowed. Use POST.' });
+      return;
+    }
+    try {
+      const result = await handleResellerApiV2(
+        req.body,
+        req.query as Record<string, string | string[] | undefined>
+      );
+      res.status(result.status).json(result.data);
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Reseller API error.',
       });
     }
   });

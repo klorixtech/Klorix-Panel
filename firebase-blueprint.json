@@ -12,6 +12,7 @@
         "balanceUsd": { "type": "number" },
         "totalSpentUsd": { "type": "number" },
         "totalOrders": { "type": "number" },
+        "apiKey": { "type": "string", "maxLength": 64 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -66,6 +67,8 @@
         "providerName": { "type": "string", "maxLength": 100 },
         "apiUrl": { "type": "string", "maxLength": 300 },
         "apiKey": { "type": "string", "maxLength": 300 },
+        "brandFilterWords": { "type": "string", "maxLength": 500 },
+        "brandReplaceWith": { "type": "string", "maxLength": 100 },
         "lastBalance": { "type": "string", "maxLength": 40 },
         "lastCurrency": { "type": "string", "maxLength": 20 },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -81,7 +84,10 @@
         "providerServiceId": { "type": "string", "maxLength": 64 },
         "name": { "type": "string", "maxLength": 300 },
         "category": { "type": "string", "maxLength": 200 },
-        "platform": { "type": "string", "enum": ["facebook", "instagram", "tiktok", "youtube", "telegram", "twitter", "spotify", "other"] },
+        "platform": {
+          "type": "string",
+          "enum": ["instagram", "facebook", "youtube", "twitter", "spotify", "tiktok", "telegram", "linkedin", "discord", "threads", "whatsapp", "snapchat", "twitch", "pinterest", "soundcloud", "reddit", "website", "other"]
+        },
         "type": { "type": "string", "maxLength": 80 },
         "providerRate": { "type": "number" },
         "min": { "type": "number" },
@@ -162,6 +168,18 @@
         "createdAt": { "type": "number" }
       },
       "required": ["logId", "triggeredBy", "triggerType", "totalCount", "status", "createdAt"]
+    },
+    "ApiKeyRecord": {
+      "title": "ApiKeyRecord",
+      "description": "Per-user 40-char hex Reseller API key mapping for /api/v2 PerfectPanel v2 integrations.",
+      "type": "object",
+      "properties": {
+        "apiKey": { "type": "string", "maxLength": 64 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "userEmail": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["apiKey", "userId", "userEmail", "createdAt"]
     }
   },
   "firestore": {
@@ -200,6 +218,10 @@
     "/syncLogs/{logId}": {
       "schema": { "$ref": "#/entities/SyncLog" },
       "description": "Provider service sync history logs."
+    },
+    "/apiKeys/{apiKey}": {
+      "schema": { "$ref": "#/entities/ApiKeyRecord" },
+      "description": "Reseller API key lookup records for /api/v2."
     }
   }
 }

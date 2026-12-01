@@ -57,6 +57,8 @@ export interface ProviderSettings {
   providerName: string;
   apiUrl: string;
   apiKey: string;
+  brandFilterWords?: string;
+  brandReplaceWith?: string;
   lastBalance?: string;
   lastCurrency?: string;
   updatedAt: string;

@@ -1,6 +1,5 @@
 import React from 'react';
 import {
-  LayoutDashboard,
   ShoppingCart,
   Layers,
   ClipboardList,
@@ -58,7 +57,6 @@ export function Sidebar({
 
   const userItems: NavItem[] = [
     { key: 'new-order', label: 'New Order', icon: ShoppingCart },
-    { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     {
       key: 'services',
       label: 'Services',

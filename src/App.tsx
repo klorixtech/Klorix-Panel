@@ -30,13 +30,13 @@ import { syncProviderServices } from './lib/serviceSync';
 import { smmApiClient } from './lib/apiClient';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ToastContainer } from './components/ToastContainer';
-import { AuthScreen } from './components/AuthScreen';
+import { AuthScreen, KlorixLogoMark } from './components/AuthScreen';
 import { Sidebar } from './components/Sidebar';
-import { UserDashboard } from './components/UserDashboard';
 import { NewOrderView } from './components/NewOrderView';
 import { ServicesCatalogView } from './components/ServicesCatalogView';
 import { OrdersView } from './components/OrdersView';
 import { AddFundsView } from './components/AddFundsView';
+import { ApiDocsView } from './components/ApiDocsView';
 import { AdminOverviewView } from './components/admin/AdminOverviewView';
 import { AdminProviderSyncView } from './components/admin/AdminProviderSyncView';
 import { AdminPricingView } from './components/admin/AdminPricingView';
@@ -46,11 +46,12 @@ import { AdminUsersView } from './components/admin/AdminUsersView';
 import { AdminFirebaseSetupView } from './components/admin/AdminFirebaseSetupView';
 
 const TAB_LABELS: Record<TabKey, string> = {
-  dashboard: 'Dashboard',
+  dashboard: 'New Order',
   'new-order': 'New Order',
   services: 'Services Catalog',
   orders: 'My Orders',
   'add-funds': 'Add Funds',
+  'api-docs': 'Reseller API',
   'admin-overview': 'Admin / Overview',
   'admin-provider': 'Admin / Provider & Sync',
   'admin-pricing': 'Admin / Pricing & Rates',
@@ -69,8 +70,10 @@ function KlorixAppInner() {
   const [pricing, setPricing] = useState<PricingSettings>(DEFAULT_PRICING_SETTINGS);
   const [provider, setProvider] = useState<ProviderSettings>({
     providerName: 'SMMGen',
-    apiUrl: 'https://smmgen.com/api/v2',
+    apiUrl: 'https://my.smmgen.com/api/v2',
     apiKey: '',
+    brandFilterWords: 'SMMGen, smmgen.com, my.smmgen.com',
+    brandReplaceWith: '',
     updatedAt: '',
   });
   const [services, setServices] = useState<SmmService[]>([]);
@@ -79,9 +82,10 @@ function KlorixAppInner() {
   const [allUsers, setAllUsers] = useState<UserProfile[]>([]);
   const [syncLogs, setSyncLogs] = useState<SyncLog[]>([]);
 
-  const [activeTab, setActiveTab] = useState<TabKey>('dashboard');
+  const [activeTab, setActiveTab] = useState<TabKey>('new-order');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [initialOrderPlatform, setInitialOrderPlatform] = useState<PlatformKey | 'all'>('all');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [initialOrderPlatform] = useState<PlatformKey | 'all'>('all');
   const [preselectedServiceId, setPreselectedServiceId] = useState<string | null>(null);
   const [syncProgress, setSyncProgress] = useState<SyncProgress | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
@@ -331,6 +335,8 @@ function KlorixAppInner() {
       syncProviderServices({
         apiUrl: provider.apiUrl || undefined,
         apiKey: provider.apiKey || undefined,
+        brandFilterWords: provider.brandFilterWords,
+        brandReplaceWith: provider.brandReplaceWith,
         triggeredBy: `Auto-Sync (${profile.email})`,
         triggerType: 'auto',
         removeDiscontinued: true,
@@ -351,7 +357,7 @@ function KlorixAppInner() {
 
   const handleSignOut = async () => {
     await signOut(auth);
-    setActiveTab('dashboard');
+    setActiveTab('new-order');
     addToast('info', 'Signed out', 'You have been signed out of Klorix Panel.');
   };
 
@@ -360,21 +366,11 @@ function KlorixAppInner() {
     setActiveTab('new-order');
   };
 
-  const handleSelectPlatformOrder = (platform: PlatformKey) => {
-    setInitialOrderPlatform(platform);
-    setActiveTab('new-order');
-  };
-
   // Loading Splash
   if (!authReady) {
     return (
       <div className="min-h-screen bg-[#07090F] flex flex-col items-center justify-center gap-4 text-slate-300">
-        <img
-          src="/assets/aistudio/KLogo_8b62477f.png"
-          alt="Klorix Panel"
-          referrerPolicy="no-referrer"
-          className="w-12 h-12 object-contain"
-        />
+        <KlorixLogoMark className="w-12 h-12" />
         <div className="flex items-center gap-2 text-sm font-medium text-slate-300">
           <Loader2 className="w-4 h-4 animate-spin text-indigo-400" />
           <span>Loading Klorix Panel...</span>
@@ -436,12 +432,16 @@ function KlorixAppInner() {
   const myDeposits = isAdmin ? deposits.filter((d) => d.userId === profile.uid) : deposits;
   const pendingDepositsCount = deposits.filter((d) => d.status === 'pending').length;
 
-  // Guard admin tabs if user isn't admin
+  // Guard admin tabs if user isn't admin; unify dashboard into new-order
   const safeTab: TabKey =
-    !isAdmin && activeTab.startsWith('admin-') ? 'dashboard' : activeTab;
+    !isAdmin && activeTab.startsWith('admin-')
+      ? 'new-order'
+      : activeTab === 'dashboard'
+        ? 'new-order'
+        : activeTab;
 
   return (
-    <div className="min-h-screen bg-[#07090F] text-slate-100">
+    <div className="min-h-screen bg-[#07090F] text-slate-100 w-full overflow-x-hidden">
       <Sidebar
         profile={profile}
         activeTab={safeTab}
@@ -450,34 +450,35 @@ function KlorixAppInner() {
         servicesCount={services.filter((s) => s.enabled).length}
         mobileOpen={mobileMenuOpen}
         onCloseMobile={() => setMobileMenuOpen(false)}
+        collapsed={sidebarCollapsed}
+        onToggleCollapse={() => setSidebarCollapsed((prev) => !prev)}
         onSignOut={handleSignOut}
       />
 
-      {/* Main Content Shell */}
-      <div className="lg:pl-[264px] min-h-screen flex flex-col">
+      {/* Full-Width Edge-to-Edge Main Content Shell */}
+      <div
+        className={`min-h-screen flex flex-col transition-all duration-200 ${
+          sidebarCollapsed ? 'lg:pl-[76px]' : 'lg:pl-[252px]'
+        }`}
+      >
         {/* Clean Contextual Top Bar */}
-        <header className="sticky top-0 z-20 h-16 bg-[#07090F]/85 backdrop-blur-md border-b border-slate-800/80 px-4 sm:px-8 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
+        <header className="sticky top-0 z-20 h-14 sm:h-16 bg-[#07090F]/90 backdrop-blur-md border-b border-slate-800/80 px-3 sm:px-5 lg:px-6 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
               aria-label="Open navigation menu"
-              className="lg:hidden p-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-300 hover:text-white"
+              className="lg:hidden p-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-300 hover:text-white cursor-pointer"
             >
               <Menu className="w-5 h-5" />
             </button>
-            <img
-              src="/assets/aistudio/KLogo_8b62477f.png"
-              alt="Klorix"
-              referrerPolicy="no-referrer"
-              className="lg:hidden w-6 h-6 object-contain shrink-0"
-            />
-            <span className="text-sm font-medium text-slate-300 truncate">
+            <KlorixLogoMark className="lg:hidden w-6 h-6" />
+            <span className="text-sm font-semibold text-slate-200 truncate">
               {TAB_LABELS[safeTab]}
             </span>
           </div>
 
-          <div className="flex items-center gap-4 shrink-0">
+          <div className="flex items-center gap-2.5 sm:gap-3.5 shrink-0">
             {syncProgress?.active && (
               <button
                 type="button"
@@ -489,15 +490,18 @@ function KlorixAppInner() {
               </button>
             )}
 
-            <span className="hidden sm:inline text-xs text-slate-400 font-mono tabular-nums">
-              Balance:{' '}
-              <strong className="text-white">{formatUsdCompact(profile.balanceUsd)}</strong>
-            </span>
+            <button
+              type="button"
+              onClick={() => setActiveTab('add-funds')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600/20 border border-indigo-500/35 text-xs font-mono font-semibold text-indigo-200 hover:bg-indigo-600/30 transition-colors tabular-nums cursor-pointer whitespace-nowrap"
+            >
+              USD {formatUsdCompact(profile.balanceUsd)}
+            </button>
 
             <button
               type="button"
               onClick={() => setActiveTab('new-order')}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white transition-colors whitespace-nowrap cursor-pointer"
+              className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white transition-colors whitespace-nowrap cursor-pointer"
             >
               <PlusCircle className="w-3.5 h-3.5" />
               New Order
@@ -505,19 +509,8 @@ function KlorixAppInner() {
           </div>
         </header>
 
-        {/* Active View Viewport */}
-        <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-8 py-7 sm:py-8">
-          {safeTab === 'dashboard' && (
-            <UserDashboard
-              profile={profile}
-              pricing={pricing}
-              services={services}
-              orders={myOrders}
-              onNavigate={setActiveTab}
-              onSelectPlatformOrder={handleSelectPlatformOrder}
-            />
-          )}
-
+        {/* Full-Width Responsive Active View Viewport (Zero Empty Left/Right Dead Space) */}
+        <main className="flex-1 w-full px-3 sm:px-5 lg:px-6 py-4 sm:py-5">
           {safeTab === 'new-order' && (
             <NewOrderView
               profile={profile}
@@ -549,6 +542,10 @@ function KlorixAppInner() {
               deposits={myDeposits}
               onToast={addToast}
             />
+          )}
+
+          {safeTab === 'api-docs' && (
+            <ApiDocsView profile={profile} pricing={pricing} onToast={addToast} />
           )}
 
           {safeTab === 'admin-overview' && isAdmin && (

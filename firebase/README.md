@@ -35,3 +35,16 @@
 - **API Key Protection (`settings/provider`):** আপনার SMMGen API Key শুধু Admin পড়তে ও এডিট করতে পারবে—সাধারণ কোনো ইউজার কখনোই দেখতে পারবে না।
 - **Wallet Balance Safety (`users/{uid}`):** সাধারণ ইউজাররা কখনোই নিজের USD ব্যালেন্স বাড়াতে পারবে না; শুধু অর্ডার দিলে ব্যালেন্স কমবে, আর bKash/Nagad ডিপোজিট **Admin Approve** করলেই কেবল ব্যালেন্স বাড়বে।
 - **Private Orders & Deposits (`orders`, `deposits`):** প্রতিটি ইউজার শুধু নিজের অর্ডার ও নিজের ডিপোজিট দেখতে পারবে; Admin সবার ডেটা দেখতে ও ম্যানেজ করতে পারবে।
+- **Reseller API Keys (`apiKeys/{apiKey}`):** প্রতিটি ইউজার শুধু নিজের ৪০-অক্ষরের Reseller API Key তৈরি বা রিজেনারেট করতে পারবে; অন্য কারো API Key দেখতে বা বদলাতে পারবে না।
+
+---
+
+## ৪. Reseller API (`/api/v2`) চালু করার জন্য Vercel Environment Variables
+
+অন্য কোনো ওয়েবসাইট বা রিসেলার যদি আপনার Klorix Panel থেকে API নিয়ে সার্ভিস ও অর্ডার কানেক্ট করতে চায়, তাহলে:
+1. Firebase Console → **Project Settings → Service accounts → Generate new private key** থেকে JSON ফাইল ডাউনলোড করুন।
+2. Vercel → **Settings → Environment Variables**-এ নিচের ভেরিয়েবলগুলো যোগ করে Redeploy করুন:
+   - `SMM_API_URL` = `https://my.smmgen.com/api/v2`
+   - `SMM_API_KEY` = আপনার SMMGen API Key
+   - `FIREBASE_CLIENT_EMAIL` = ডাউনলোড করা JSON-এর `client_email`
+   - `FIREBASE_PRIVATE_KEY` = ডাউনলোড করা JSON-এর `private_key`

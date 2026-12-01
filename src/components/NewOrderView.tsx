@@ -438,63 +438,63 @@ export function NewOrderView({
   };
 
   return (
-    <div className="space-y-5 w-full">
-      {/* Top 4-Column Full-Width Account Stat Strip (SMMGen inspired, Dark Glass) */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-        <div className="glass-surface rounded-2xl p-4 flex items-center gap-3.5">
-          <div className="w-10 h-10 rounded-xl bg-indigo-500/15 border border-indigo-500/25 flex items-center justify-center shrink-0">
-            <User className="w-5 h-5 text-indigo-400" />
+    <div className="space-y-4 sm:space-y-5 w-full">
+      {/* Top 4-Column Full-Width Account Stat Strip (2x2 on Mobile, 4-col on Desktop) */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
+        <div className="glass-surface rounded-2xl p-3 sm:p-4 flex items-center gap-2.5 sm:gap-3.5">
+          <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-indigo-500/15 border border-indigo-500/25 flex items-center justify-center shrink-0">
+            <User className="w-4 h-4 sm:w-5 sm:h-5 text-indigo-400" />
           </div>
           <div className="min-w-0">
-            <p className="text-sm font-bold text-white truncate">
+            <p className="text-xs sm:text-sm font-bold text-white truncate">
               {profile.displayName || profile.email.split('@')[0]}
             </p>
-            <p className="text-xs text-slate-400 truncate">Account · {profile.role === 'admin' ? 'Admin' : 'Member'}</p>
+            <p className="text-[11px] sm:text-xs text-slate-400 truncate">Username</p>
           </div>
         </div>
 
-        <div className="glass-surface rounded-2xl p-4 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3.5 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/25 flex items-center justify-center shrink-0">
-              <Wallet className="w-5 h-5 text-emerald-400" />
+        <div className="glass-surface rounded-2xl p-3 sm:p-4 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0">
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/25 flex items-center justify-center shrink-0">
+              <Wallet className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-400" />
             </div>
             <div className="min-w-0">
-              <p className="font-mono text-base font-bold text-white tabular-nums truncate">
+              <p className="font-mono text-sm sm:text-base font-bold text-white tabular-nums truncate">
                 {formatUsdCompact(profile.balanceUsd)}
               </p>
-              <p className="text-xs text-slate-400">Balance (USD)</p>
+              <p className="text-[11px] sm:text-xs text-slate-400">Balance</p>
             </div>
           </div>
           <button
             type="button"
             onClick={() => onNavigate('add-funds')}
-            className="hidden sm:inline-flex text-xs font-medium text-indigo-400 hover:text-indigo-300 whitespace-nowrap cursor-pointer"
+            className="hidden xl:inline-flex text-xs font-medium text-indigo-400 hover:text-indigo-300 whitespace-nowrap cursor-pointer"
           >
             + Top Up
           </button>
         </div>
 
-        <div className="glass-surface rounded-2xl p-4 flex items-center gap-3.5">
-          <div className="w-10 h-10 rounded-xl bg-violet-500/15 border border-violet-500/25 flex items-center justify-center shrink-0">
-            <TrendingUp className="w-5 h-5 text-violet-400" />
+        <div className="glass-surface rounded-2xl p-3 sm:p-4 flex items-center gap-2.5 sm:gap-3.5">
+          <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-violet-500/15 border border-violet-500/25 flex items-center justify-center shrink-0">
+            <TrendingUp className="w-4 h-4 sm:w-5 sm:h-5 text-violet-400" />
           </div>
           <div className="min-w-0">
-            <p className="font-mono text-base font-bold text-white tabular-nums truncate">
+            <p className="font-mono text-sm sm:text-base font-bold text-white tabular-nums truncate">
               {formatUsdCompact(profile.totalSpentUsd)}
             </p>
-            <p className="text-xs text-slate-400">Total Spent</p>
+            <p className="text-[11px] sm:text-xs text-slate-400">Total Spent</p>
           </div>
         </div>
 
-        <div className="glass-surface rounded-2xl p-4 flex items-center gap-3.5">
-          <div className="w-10 h-10 rounded-xl bg-sky-500/15 border border-sky-500/25 flex items-center justify-center shrink-0">
-            <Package className="w-5 h-5 text-sky-400" />
+        <div className="glass-surface rounded-2xl p-3 sm:p-4 flex items-center gap-2.5 sm:gap-3.5">
+          <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-sky-500/15 border border-sky-500/25 flex items-center justify-center shrink-0">
+            <Package className="w-4 h-4 sm:w-5 sm:h-5 text-sky-400" />
           </div>
           <div className="min-w-0">
-            <p className="font-mono text-base font-bold text-white tabular-nums">
+            <p className="font-mono text-sm sm:text-base font-bold text-white tabular-nums">
               {profile.totalOrders.toLocaleString()}
             </p>
-            <p className="text-xs text-slate-400">Your Orders</p>
+            <p className="text-[11px] sm:text-xs text-slate-400">Your Orders</p>
           </div>
         </div>
       </div>
