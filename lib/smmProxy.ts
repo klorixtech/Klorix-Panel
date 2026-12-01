@@ -4,7 +4,7 @@ import dns from 'node:dns/promises';
 const FIREBASE_PROJECT_ID =
   process.env.VITE_FIREBASE_PROJECT_ID ||
   process.env.FIREBASE_PROJECT_ID ||
-  'klorix-stock';
+  'klorix-panel';
 
 const GOOGLE_CERTS_URL =
   'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';

@@ -1,4 +1,5 @@
 import { initializeApp } from 'firebase/app';
+import { getAnalytics, isSupported as isAnalyticsSupported } from 'firebase/analytics';
 import { getAuth, GoogleAuthProvider, type User } from 'firebase/auth';
 import {
   doc,
@@ -9,21 +10,27 @@ import {
 } from 'firebase/firestore';
 import type { PricingSettings, UserProfile } from '../types/smm';
 
-// Exact Firebase configuration provided for Klorix Panel (klorix-stock),
+// Exact Firebase configuration provided for Klorix Panel (klorix-panel),
 // with optional VITE_FIREBASE_* environment overrides for multi-environment Vercel deploys.
 const firebaseConfig = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || 'AIzaSyDx8CU7Y_jSeQVuh63d-nKFxPiRngezp2c',
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || 'klorix-stock.firebaseapp.com',
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || 'klorix-stock',
-  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || 'klorix-stock.firebasestorage.app',
-  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || '1050434972732',
-  appId: import.meta.env.VITE_FIREBASE_APP_ID || '1:1050434972732:web:8bc13321382d123fbfa739',
-  measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID || 'G-Z5SEG0J8T7',
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || 'AIzaSyDvPdB2zzJdqFpepO6KslEQorrkX1Oz_V8',
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || 'klorix-panel.firebaseapp.com',
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || 'klorix-panel',
+  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || 'klorix-panel.firebasestorage.app',
+  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || '534871303811',
+  appId: import.meta.env.VITE_FIREBASE_APP_ID || '1:534871303811:web:3617167b41c72687119db6',
+  measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID || 'G-PPC64THQB1',
 };
 
 export const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
 export const db = getFirestore(app);
+export const analyticsPromise =
+  typeof window !== 'undefined'
+    ? isAnalyticsSupported()
+        .then((ok) => (ok ? getAnalytics(app) : null))
+        .catch(() => null)
+    : Promise.resolve(null);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 

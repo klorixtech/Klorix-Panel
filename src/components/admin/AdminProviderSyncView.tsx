@@ -110,18 +110,42 @@ export function AdminProviderSyncView({
         handleFirestoreError(dbErr, OperationType.WRITE, 'settings/provider');
       }
 
-      // Register credentials in server runtime memory for immediate order placement in preview
+      // Register credentials automatically in server proxy and verify live provider balance
       if (cleanUrl && cleanKey) {
         await smmApiClient.registerRuntimeConfig(cleanUrl, cleanKey);
         const status = await smmApiClient.getConfigStatus();
         setServerEnvStatus(status);
-      }
 
-      onToast(
-        'success',
-        'Provider credentials saved',
-        'Admin-only configuration updated. Add SMM_API_URL & SMM_API_KEY to Vercel Env Vars for production serverless orders.'
-      );
+        try {
+          const bal = await smmApiClient.fetchBalance(cleanUrl, cleanKey);
+          const balance = String(bal.balance ?? '0');
+          const currency = String(bal.currency ?? 'USD');
+          await setDoc(
+            doc(db, 'settings', 'provider'),
+            {
+              lastBalance: balance,
+              lastCurrency: currency,
+              updatedAt: new Date().toISOString(),
+            },
+            { merge: true }
+          );
+          onToast(
+            'success',
+            'Provider connected automatically',
+            `Saved to Admin Panel · Live balance: ${balance} ${currency}. Ready to sync services!`
+          );
+        } catch (balErr) {
+          onToast(
+            'warning',
+            'Credentials saved, connection check failed',
+            balErr instanceof Error
+              ? balErr.message
+              : 'Double-check your API URL and API Key, then test again.'
+          );
+        }
+      } else {
+        onToast('success', 'Provider settings saved', 'Enter your API key to connect and sync services.');
+      }
     } catch (err) {
       onToast(
         'error',
@@ -442,10 +466,10 @@ export function AdminProviderSyncView({
             <button
               type="submit"
               disabled={savingCreds}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-xs font-semibold text-white transition-colors cursor-pointer"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-xs font-semibold text-white transition-colors cursor-pointer whitespace-nowrap"
             >
               {savingCreds ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-              Save Provider
+              Save & Connect Provider
             </button>
           </div>
         </form>
@@ -455,19 +479,25 @@ export function AdminProviderSyncView({
           <div className="flex items-center gap-2.5">
             <Server className="w-4 h-4 text-indigo-400" />
             <h2 className="font-display text-base font-semibold text-white">
-              Server Proxy & Auto-Sync
+              Connection & Auto-Sync
             </h2>
           </div>
 
           <dl className="divide-y divide-slate-800/70 text-xs">
             <div className="py-2.5 flex items-center justify-between gap-4">
-              <dt className="text-slate-400">Vercel / Server Env Key</dt>
+              <dt className="text-slate-400">Provider Source</dt>
               <dd
                 className={
-                  serverEnvStatus?.hasServerEnv ? 'text-emerald-400 font-medium' : 'text-amber-400'
+                  serverEnvStatus?.hasServerEnv || serverEnvStatus?.hasRuntimeKey || Boolean(provider.apiKey)
+                    ? 'text-emerald-400 font-medium'
+                    : 'text-amber-400'
                 }
               >
-                {serverEnvStatus?.hasServerEnv ? 'Configured' : 'Not set in .env'}
+                {serverEnvStatus?.hasServerEnv
+                  ? 'Server Env + Admin Panel'
+                  : serverEnvStatus?.hasRuntimeKey || provider.apiKey
+                    ? 'Connected via Admin Panel'
+                    : 'Awaiting API Key'}
               </dd>
             </div>
             <div className="py-2.5 flex items-center justify-between gap-4">

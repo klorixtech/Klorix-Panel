@@ -28,7 +28,7 @@ export function AdminFirebaseSetupView({ onToast }: AdminFirebaseSetupViewProps)
     <div className="space-y-8">
       <div>
         <p className="text-xs text-slate-400">
-          Firebase Project: <span className="font-mono text-indigo-300">klorix-stock</span> · Vercel
+          Firebase Project: <span className="font-mono text-indigo-300">klorix-panel</span> · Vercel
           Serverless Proxy Ready
         </p>
         <h1 className="font-display text-2xl sm:text-3xl font-bold text-white tracking-tight mt-1">
@@ -69,7 +69,7 @@ export function AdminFirebaseSetupView({ onToast }: AdminFirebaseSetupViewProps)
           <div className="flex items-center gap-2.5">
             <ShieldCheck className="w-4 h-4 text-emerald-400" />
             <h2 className="font-display text-base font-semibold text-white">
-              2. Firebase Console Checklist (klorix-stock)
+              2. Firebase Console Checklist (klorix-panel)
             </h2>
           </div>
           <ul className="space-y-2.5 text-xs text-slate-300 leading-relaxed list-disc list-inside">

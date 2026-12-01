@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import type { TabKey, UserProfile } from '../types/smm';
 import { formatUsdCompact } from '../lib/platforms';
-import { KlorixLogoMark } from './AuthScreen';
+import { KlorixWordmark } from './AuthScreen';
 
 interface SidebarProps {
   profile: UserProfile;
@@ -124,11 +124,8 @@ export function Sidebar({
     <div className="h-full flex flex-col bg-[#0B0F1A] border-r border-slate-800/80 w-[264px]">
       {/* Brand header */}
       <div className="h-16 px-5 flex items-center justify-between border-b border-slate-800/70 shrink-0">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <KlorixLogoMark className="w-8 h-8 shrink-0" />
-          <span className="font-display font-bold text-base tracking-tight text-white whitespace-nowrap">
-            Klorix Panel
-          </span>
+        <div className="flex items-center min-w-0">
+          <KlorixWordmark className="h-7" />
         </div>
         <button
           type="button"

@@ -110,7 +110,7 @@ function KlorixAppInner() {
         addToast(
           'warning',
           'Firestore offline',
-          'Could not reach klorix-stock Firestore server. Check your internet connection.'
+          'Could not reach klorix-panel Firestore server. Check your internet connection.'
         );
       }
     });
@@ -147,7 +147,7 @@ function KlorixAppInner() {
       } catch (err) {
         console.error('Failed to bootstrap profile:', err);
         const msg = isPermissionDeniedError(err)
-          ? 'Firestore security rules blocked profile creation on klorix-stock. Please publish the Klorix Panel firestore.rules in Firebase Console.'
+          ? 'Firestore security rules blocked profile creation on klorix-panel. Please publish the Klorix Panel firestore.rules in Firebase Console.'
           : err instanceof Error
             ? err.message
             : 'Unable to initialize your user profile.';
@@ -385,19 +385,19 @@ function KlorixAppInner() {
     );
   }
 
-  // Profile Initialization Error Recovery (e.g. Firestore rules not yet published on klorix-stock)
+  // Profile Initialization Error Recovery (e.g. Firestore rules not yet published on klorix-panel)
   if (profileError || !profile) {
     return (
       <div className="min-h-screen bg-[#07090F] text-slate-100 flex items-center justify-center p-6">
         <div className="max-w-lg w-full glass-surface rounded-2xl p-8 space-y-5">
           <h1 className="font-display text-xl font-bold text-white">
-            Firestore Setup Needed on klorix-stock
+            Firestore Setup Needed on klorix-panel
           </h1>
           <p className="text-sm text-rose-300 leading-relaxed">
             {profileError || 'Could not load your user profile from Firestore.'}
           </p>
           <p className="text-xs text-slate-400 leading-relaxed">
-            Open your Firebase Console for project <span className="font-mono text-indigo-300">klorix-stock</span>,
+            Open your Firebase Console for project <span className="font-mono text-indigo-300">klorix-panel</span>,
             ensure Cloud Firestore is created, and publish the <span className="font-mono text-slate-200">firestore.rules</span>{' '}
             included in this repository.
           </p>

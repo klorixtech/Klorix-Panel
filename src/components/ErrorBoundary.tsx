@@ -51,7 +51,7 @@ export class ErrorBoundary extends React.Component<
             {this.state.message.toLowerCase().includes('permission') && (
               <p className="text-xs text-slate-400 leading-relaxed bg-slate-900/80 border border-slate-800 rounded-xl p-4">
                 If you are setting up Firebase for the first time on{' '}
-                <span className="font-mono text-indigo-300">klorix-stock</span>, paste the
+                <span className="font-mono text-indigo-300">klorix-panel</span>, paste the
                 generated <span className="font-mono text-slate-200">firestore.rules</span> into
                 your Firebase Console → Firestore Database → Rules and publish.
               </p>

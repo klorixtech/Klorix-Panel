@@ -62,7 +62,7 @@ export function AuthScreen({ onAuthNotice }: AuthScreenProps) {
       case 'auth/invalid-email':
         return 'Please enter a valid email address.';
       case 'auth/operation-not-allowed':
-        return 'Email/Password sign-in is not enabled yet in Firebase Console (klorix-stock → Authentication → Sign-in method).';
+        return 'Email/Password sign-in is not enabled yet in Firebase Console (klorix-panel → Authentication → Sign-in method).';
       case 'auth/unauthorized-domain':
         return 'This preview domain must be added under Firebase Console → Authentication → Settings → Authorized domains.';
       case 'auth/popup-closed-by-user':
