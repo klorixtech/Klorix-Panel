@@ -39,6 +39,17 @@ export function KlorixLogoMark({ className = 'w-8 h-8' }: { className?: string }
   );
 }
 
+export function KlorixWordmark({ className = 'h-7' }: { className?: string }) {
+  return (
+    <span className={`inline-flex items-center gap-2.5 ${className}`}>
+      <KlorixLogoMark className="w-7 h-7 shrink-0" />
+      <span className="font-display font-bold text-base tracking-tight text-white whitespace-nowrap">
+        Klorix Panel
+      </span>
+    </span>
+  );
+}
+
 export function AuthScreen({ onAuthNotice }: AuthScreenProps) {
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [name, setName] = useState('');
