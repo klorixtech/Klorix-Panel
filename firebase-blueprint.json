@@ -1,0 +1,205 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Registered Klorix Panel user or administrator account with USD wallet balance.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["user", "admin"] },
+        "balanceUsd": { "type": "number" },
+        "totalSpentUsd": { "type": "number" },
+        "totalOrders": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role", "balanceUsd", "totalSpentUsd", "totalOrders"]
+    },
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Server-verified marker document granting admin privileges to a specific UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email"]
+    },
+    "SystemBootstrap": {
+      "title": "SystemBootstrap",
+      "description": "Immutable first-admin bootstrap record locking first-user admin claim.",
+      "type": "object",
+      "properties": {
+        "adminUid": { "type": "string", "maxLength": 128 },
+        "adminEmail": { "type": "string", "maxLength": 200 },
+        "bootstrappedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["adminUid", "adminEmail"]
+    },
+    "PricingSettings": {
+      "title": "PricingSettings",
+      "description": "Live USD-to-BDT exchange rate, profit margin percentage, bKash/Nagad payment instructions, and auto-sync interval.",
+      "type": "object",
+      "properties": {
+        "usdToBdtRate": { "type": "number" },
+        "profitMarginPercent": { "type": "number" },
+        "bkashNumber": { "type": "string", "maxLength": 40 },
+        "bkashType": { "type": "string", "maxLength": 60 },
+        "nagadNumber": { "type": "string", "maxLength": 40 },
+        "nagadType": { "type": "string", "maxLength": 60 },
+        "minDepositUsd": { "type": "number" },
+        "autoSyncEnabled": { "type": "boolean" },
+        "autoSyncIntervalDays": { "type": "number" },
+        "lastSyncedAt": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["usdToBdtRate", "profitMarginPercent"]
+    },
+    "ProviderSettings": {
+      "title": "ProviderSettings",
+      "description": "Admin-only PerfectPanel v2 provider API configuration (never readable by standard users).",
+      "type": "object",
+      "properties": {
+        "providerName": { "type": "string", "maxLength": 100 },
+        "apiUrl": { "type": "string", "maxLength": 300 },
+        "apiKey": { "type": "string", "maxLength": 300 },
+        "lastBalance": { "type": "string", "maxLength": 40 },
+        "lastCurrency": { "type": "string", "maxLength": 20 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["apiUrl"]
+    },
+    "SmmService": {
+      "title": "SmmService",
+      "description": "Synced SMM provider service categorized by social platform with base provider rate.",
+      "type": "object",
+      "properties": {
+        "serviceId": { "type": "string", "maxLength": 64 },
+        "providerServiceId": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "maxLength": 300 },
+        "category": { "type": "string", "maxLength": 200 },
+        "platform": { "type": "string", "enum": ["facebook", "instagram", "tiktok", "youtube", "telegram", "twitter", "spotify", "other"] },
+        "type": { "type": "string", "maxLength": 80 },
+        "providerRate": { "type": "number" },
+        "min": { "type": "number" },
+        "max": { "type": "number" },
+        "refill": { "type": "boolean" },
+        "cancel": { "type": "boolean" },
+        "dripfeed": { "type": "boolean" },
+        "enabled": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["serviceId", "providerServiceId", "name", "category", "platform", "providerRate", "min", "max", "enabled"]
+    },
+    "OrderRecord": {
+      "title": "OrderRecord",
+      "description": "SMM service order placed by a user in USD with provider order tracking and profit analytics.",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "userEmail": { "type": "string", "maxLength": 200 },
+        "serviceId": { "type": "string", "maxLength": 64 },
+        "providerServiceId": { "type": "string", "maxLength": 64 },
+        "serviceName": { "type": "string", "maxLength": 300 },
+        "platform": { "type": "string", "maxLength": 40 },
+        "link": { "type": "string", "maxLength": 600 },
+        "quantity": { "type": "number" },
+        "ratePer1kUsd": { "type": "number" },
+        "providerRatePer1kUsd": { "type": "number" },
+        "costUsd": { "type": "number" },
+        "chargeUsd": { "type": "number" },
+        "profitUsd": { "type": "number" },
+        "providerOrderId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "maxLength": 60 },
+        "startCount": { "type": "string", "maxLength": 40 },
+        "remains": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["orderId", "userId", "serviceId", "serviceName", "link", "quantity", "chargeUsd", "status", "createdAt"]
+    },
+    "DepositRequest": {
+      "title": "DepositRequest",
+      "description": "Manual bKash or Nagad payment submission awaiting admin verification to credit USD.",
+      "type": "object",
+      "properties": {
+        "depositId": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "userEmail": { "type": "string", "maxLength": 200 },
+        "method": { "type": "string", "enum": ["bkash", "nagad"] },
+        "senderNumber": { "type": "string", "maxLength": 40 },
+        "trxId": { "type": "string", "maxLength": 80 },
+        "amountBdt": { "type": "number" },
+        "exchangeRateUsed": { "type": "number" },
+        "amountUsd": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "adminNote": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "number" },
+        "processedAt": { "type": "number" },
+        "processedBy": { "type": "string", "maxLength": 200 }
+      },
+      "required": ["depositId", "userId", "method", "senderNumber", "trxId", "amountBdt", "exchangeRateUsed", "amountUsd", "status", "createdAt"]
+    },
+    "SyncLog": {
+      "title": "SyncLog",
+      "description": "Audit log of manual and automatic SMM provider service synchronizations.",
+      "type": "object",
+      "properties": {
+        "logId": { "type": "string", "maxLength": 128 },
+        "triggeredBy": { "type": "string", "maxLength": 200 },
+        "triggerType": { "type": "string", "enum": ["manual", "auto"] },
+        "addedCount": { "type": "number" },
+        "updatedCount": { "type": "number" },
+        "removedCount": { "type": "number" },
+        "totalCount": { "type": "number" },
+        "status": { "type": "string", "enum": ["success", "error"] },
+        "message": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["logId", "triggeredBy", "triggerType", "totalCount", "status", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profiles and USD wallet balances."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminMarker" },
+      "description": "Admin role markers checked by Firestore security rules."
+    },
+    "/settings/system": {
+      "schema": { "$ref": "#/entities/SystemBootstrap" },
+      "description": "First-user admin bootstrap singleton."
+    },
+    "/settings/pricing": {
+      "schema": { "$ref": "#/entities/PricingSettings" },
+      "description": "Live USD/BDT exchange rate, profit margin, payment numbers, and auto-sync interval."
+    },
+    "/settings/provider": {
+      "schema": { "$ref": "#/entities/ProviderSettings" },
+      "description": "Admin-only SMM Provider API URL and key configuration."
+    },
+    "/services/{serviceId}": {
+      "schema": { "$ref": "#/entities/SmmService" },
+      "description": "Catalog of synced SMM services categorized by social platform."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/OrderRecord" },
+      "description": "Customer SMM orders with USD cost, charge, and profit breakdown."
+    },
+    "/deposits/{depositId}": {
+      "schema": { "$ref": "#/entities/DepositRequest" },
+      "description": "bKash and Nagad deposit verification requests."
+    },
+    "/syncLogs/{logId}": {
+      "schema": { "$ref": "#/entities/SyncLog" },
+      "description": "Provider service sync history logs."
+    }
+  }
+}

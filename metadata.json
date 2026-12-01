@@ -1,0 +1,6 @@
+{
+  "name": "Klorix Panel",
+  "description": "Production-ready SMM Panel SaaS dashboard with Firebase Auth & Firestore, PerfectPanel v2 provider proxy, dynamic profit margins, and bKash/Nagad USD top-up workflows.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
