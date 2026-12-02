@@ -12,17 +12,19 @@ import {
   PackageCheck,
   Users,
   Database,
+  Palette,
   LogOut,
   X,
   ChevronLeft,
   ChevronRight,
 } from 'lucide-react';
-import type { TabKey, UserProfile } from '../types/smm';
+import type { BrandingSettings, TabKey, UserProfile } from '../types/smm';
 import { formatUsdCompact } from '../lib/platforms';
 import { KlorixLogoMark, KlorixWordmark } from './AuthScreen';
 
 interface SidebarProps {
   profile: UserProfile;
+  branding: BrandingSettings;
   activeTab: TabKey;
   onSelectTab: (tab: TabKey) => void;
   pendingDepositsCount: number;
@@ -43,6 +45,7 @@ interface NavItem {
 
 export function Sidebar({
   profile,
+  branding,
   activeTab,
   onSelectTab,
   pendingDepositsCount,
@@ -80,6 +83,7 @@ export function Sidebar({
     },
     { key: 'admin-orders', label: 'Manage Orders', icon: PackageCheck },
     { key: 'admin-users', label: 'Users', icon: Users },
+    { key: 'admin-branding', label: 'Site & SEO', icon: Palette },
     { key: 'admin-firebase', label: 'Firebase & Deploy', icon: Database },
   ];
 
@@ -164,9 +168,9 @@ export function Sidebar({
         }`}
       >
         {isCompact ? (
-          <KlorixLogoMark className="w-8 h-8" />
+          <KlorixLogoMark className="w-8 h-8" branding={branding} />
         ) : (
-          <KlorixWordmark className="h-7" />
+          <KlorixWordmark className="h-7" branding={branding} />
         )}
         {!isCompact && (
           <button

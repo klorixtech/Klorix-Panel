@@ -5,6 +5,7 @@ import type { OrderRecord } from '../types/smm';
 import { db } from '../lib/firebase';
 import { smmApiClient } from '../lib/apiClient';
 import { formatTimestamp, formatUsd, getStatusStyle, PLATFORM_MAP } from '../lib/platforms';
+import { formatCustomerOrderId } from '../lib/branding';
 import {
   isFinalOrderStatus,
   retryWaitingOrderDispatch,
@@ -48,10 +49,12 @@ export function OrdersView({ orders, onToast }: OrdersViewProps) {
         return false;
       }
       if (!q) return true;
+      const customerId = formatCustomerOrderId(order).toLowerCase();
       return (
         order.serviceName.toLowerCase().includes(q) ||
         order.link.toLowerCase().includes(q) ||
-        order.providerOrderId.toLowerCase().includes(q) ||
+        customerId.includes(q) ||
+        `#${customerId}`.includes(q) ||
         order.orderId.toLowerCase().includes(q)
       );
     });
@@ -103,28 +106,35 @@ export function OrdersView({ orders, onToast }: OrdersViewProps) {
 
   const handleRefreshStatus = async (order: OrderRecord) => {
     setRefreshingId(order.orderId);
+    const labelId = formatCustomerOrderId(order);
     try {
-      // Order is still queued (Pending while waiting for provider processing) -> quietly retry dispatch
+      // Order is still queued locally -> quietly retry ONLY if not paused/locked by Admin
       if (!order.providerOrderId) {
-        if (isFinalOrderStatus(order.status)) {
-          onToast('info', `Order is ${order.status}`);
+        if (isFinalOrderStatus(order.status) || order.autoRetryDisabled === true) {
+          onToast('info', `Order #${labelId} is ${order.status}`);
           return;
         }
         const retry = await retryWaitingOrderDispatch(order);
-        if (retry.dispatched && retry.providerOrderId) {
+        if (retry.dispatched) {
           onToast(
             'success',
-            `Order #${retry.providerOrderId} started`,
+            `Order #${labelId} confirmed`,
             'Your order has been accepted and is now processing.'
           );
         } else {
           // Never show internal provider balance error to customer—keep cleanly Pending!
           onToast(
             'info',
-            'Order is Pending',
+            `Order #${labelId} is Pending`,
             'Your order is in the processing queue and will start automatically.'
           );
         }
+        return;
+      }
+
+      // Respect manual Admin status override so customer Sync does not revert Admin decisions
+      if (order.manualStatusOverride === true || isFinalOrderStatus(order.status)) {
+        onToast('info', `Order #${labelId} is ${order.status}`);
         return;
       }
 
@@ -147,7 +157,7 @@ export function OrdersView({ orders, onToast }: OrdersViewProps) {
 
       onToast(
         'success',
-        `Order #${order.providerOrderId} updated`,
+        `Order #${labelId} updated`,
         `Current status: ${nextStatus} · Remains: ${nextRemains}`
       );
     } catch (err) {
@@ -172,10 +182,11 @@ export function OrdersView({ orders, onToast }: OrdersViewProps) {
 
   const handleRefill = async (order: OrderRecord) => {
     if (!order.providerOrderId) return;
+    const labelId = formatCustomerOrderId(order);
     setRefillingId(order.orderId);
     try {
       await smmApiClient.requestRefill(order.providerOrderId);
-      onToast('success', 'Refill requested', `Sent refill request for order #${order.providerOrderId}.`);
+      onToast('success', 'Refill requested', `Sent refill request for order #${labelId}.`);
     } catch (err) {
       onToast(
         'error',
@@ -277,7 +288,7 @@ export function OrdersView({ orders, onToast }: OrdersViewProps) {
                       className="hover:bg-slate-800/30 transition-colors"
                     >
                       <td className="py-3.5 px-6 font-mono text-xs text-slate-300 tabular-nums whitespace-nowrap">
-                        <div>#{order.providerOrderId || order.orderId.slice(-6)}</div>
+                        <div className="font-semibold text-white">#{formatCustomerOrderId(order)}</div>
                         <div className="text-[11px] text-slate-500 mt-0.5">
                           {formatTimestamp(order.createdAt)}
                         </div>

@@ -1,4 +1,4 @@
-import { doc, runTransaction, updateDoc } from 'firebase/firestore';
+import { doc, getDoc, runTransaction, updateDoc } from 'firebase/firestore';
 import type { OrderRecord, ProviderSettings } from '../types/smm';
 import { db } from './firebase';
 import { smmApiClient, type ProviderOrderStatusResult } from './apiClient';
@@ -17,7 +17,6 @@ export function isPermanentProviderRejection(errorMessage: string): boolean {
   const msg = (errorMessage || '').toLowerCase();
   if (!msg) return false;
 
-  // Any balance / fund / money / credit / key / network / config / server error is ALWAYS retryable!
   if (
     /fund|balance|money|credit|insufficient|not enough|low |recharge|deposit|key|auth|permission|rule|config|timeout|timed out|network|fetch|econn|500|502|503|504|429|401|403|unavailable|temporar/i.test(
       msg
@@ -41,8 +40,9 @@ export function isFinalOrderStatus(status: string): boolean {
 }
 
 /**
- * Atomically marks an order Canceled and refunds the client's USD wallet
- * exactly once (guarded by `refunded !== true`).
+ * Atomically marks an order Canceled, permanently disables auto-retry so it will
+ * NEVER be dispatched to the SMM provider even after balance is added,
+ * and refunds the client's USD wallet exactly once (guarded by `refunded !== true`).
  */
 export async function cancelAndRefundOrderAtomic(
   orderId: string,
@@ -58,9 +58,8 @@ export async function cancelAndRefundOrderAtomic(
     const [oSnap, uSnap] = await Promise.all([tx.get(orderRef), tx.get(userRef)]);
     if (!oSnap.exists()) return;
     const current = oSnap.data() as OrderRecord;
-    if (current.refunded === true) return;
 
-    if (uSnap.exists()) {
+    if (current.refunded !== true && uSnap.exists()) {
       const curBal = Number(uSnap.data().balanceUsd) || 0;
       const curSpent = Number(uSnap.data().totalSpentUsd) || 0;
       tx.update(userRef, {
@@ -68,16 +67,18 @@ export async function cancelAndRefundOrderAtomic(
         totalSpentUsd: Math.max(0, Number((curSpent - current.chargeUsd).toFixed(6))),
         updatedAt: new Date(now).toISOString(),
       });
+      refunded = true;
     }
 
     tx.update(orderRef, {
       status: 'Canceled',
       refunded: true,
       needsDispatch: false,
+      autoRetryDisabled: true,
+      manualStatusOverride: true,
       providerError: providerError ?? current.providerError ?? '',
       updatedAt: now,
     });
-    refunded = true;
   });
 
   return refunded;
@@ -92,13 +93,39 @@ export interface AutoSyncCycleResult {
 
 /**
  * Attempts to dispatch a single waiting Pending order to the upstream provider.
- * NEVER cancels the order if provider has $0 balance or temporary errors—keeps it Pending.
+ * Strictly re-verifies the live Firestore record BEFORE calling the provider API so
+ * an order canceled or paused by Admin can NEVER be sent to the API even if funded!
  */
 export async function retryWaitingOrderDispatch(
   order: OrderRecord,
   apiUrl?: string,
   apiKey?: string
-): Promise<{ dispatched: boolean; providerOrderId?: string; error?: string }> {
+): Promise<{ dispatched: boolean; skipped?: boolean; providerOrderId?: string; error?: string }> {
+  // Fast local guard
+  if (order.autoRetryDisabled === true || isFinalOrderStatus(order.status) || order.providerOrderId) {
+    return { dispatched: false, skipped: true };
+  }
+
+  // Live Firestore re-check right before calling upstream API (prevents stale tab race conditions!)
+  try {
+    const freshSnap = await getDoc(doc(db, 'orders', order.orderId));
+    if (!freshSnap.exists()) {
+      return { dispatched: false, skipped: true };
+    }
+    const fresh = freshSnap.data() as OrderRecord;
+    if (
+      fresh.autoRetryDisabled === true ||
+      isFinalOrderStatus(fresh.status) ||
+      Boolean(fresh.providerOrderId) ||
+      fresh.needsDispatch === false
+    ) {
+      return { dispatched: false, skipped: true };
+    }
+  } catch {
+    // If live read fails (e.g. transient offline), abort safely rather than risking unwanted dispatch
+    return { dispatched: false, skipped: true };
+  }
+
   const now = Date.now();
   try {
     const res = await smmApiClient.placeOrder({
@@ -126,7 +153,7 @@ export async function retryWaitingOrderDispatch(
     return { dispatched: false, error: 'Provider did not return an order ID yet.' };
   } catch (err) {
     const msg = (err instanceof Error ? err.message : 'Provider dispatch retry pending').slice(0, 240);
-    // ALWAYS keep as Pending on retry (never auto-cancel waiting orders due to $0 provider balance!).
+    // Keep as Pending on retry (never auto-cancel waiting orders due to $0 provider balance!).
     // Only write to Firestore when the error message changes to preserve Spark free tier writes.
     if (order.providerError !== msg || order.needsDispatch !== true) {
       await updateDoc(doc(db, 'orders', order.orderId), {
@@ -145,11 +172,10 @@ export async function retryWaitingOrderDispatch(
 
 /**
  * Background & manual order engine (runs for BOTH Admin & Customers):
- * 1. Automatically retries waiting Pending orders (queued when provider had $0 balance)
- *    every 30s until the provider accepts them. Never cancels due to low API balance!
- * 2. Mirrors real-time order statuses (Pending / Processing / In progress / Completed /
- *    Partial / Canceled) directly from the provider API in fast batch calls.
- * 3. (Admin) Automatically refunds canceled provider orders once (tracked via `refunded`).
+ * 1. Automatically retries waiting Pending orders (unless autoRetryDisabled === true or Canceled)
+ *    until the provider accepts them.
+ * 2. Mirrors real-time order statuses (unless manualStatusOverride === true) from the provider API.
+ * 3. (Admin) Automatically refunds provider-canceled orders once (tracked via `refunded`).
  */
 export async function runOrderAutoSyncCycle(params: {
   orders: OrderRecord[];
@@ -168,20 +194,21 @@ export async function runOrderAutoSyncCycle(params: {
   const apiUrl = isAdmin && provider?.apiUrl ? provider.apiUrl : undefined;
   const apiKey = isAdmin && provider?.apiKey ? provider.apiKey : undefined;
 
-  // Phase 1: Auto-retry waiting Pending orders (works for BOTH Admin & Customer sessions!)
+  // Phase 1: Auto-retry waiting Pending orders (strictly excludes canceled & paused/locked orders!)
   const waitingOrders = orders
     .filter(
       (o) =>
         !o.providerOrderId &&
         !isFinalOrderStatus(o.status) &&
-        (o.needsDispatch === true ||
-          o.status.toLowerCase() === 'pending' ||
-          o.status.toLowerCase() === 'queued')
+        o.autoRetryDisabled !== true &&
+        o.manualStatusOverride !== true &&
+        (o.needsDispatch === true || o.status.toLowerCase() === 'pending')
     )
     .slice(0, maxBatch);
 
   for (const order of waitingOrders) {
     const outcome = await retryWaitingOrderDispatch(order, apiUrl, apiKey);
+    if (outcome.skipped) continue;
     if (outcome.dispatched) {
       result.dispatched += 1;
     } else {
@@ -189,15 +216,19 @@ export async function runOrderAutoSyncCycle(params: {
     }
   }
 
-  // Phase 2: Live provider status mirroring for all dispatched non-final orders
+  // Phase 2: Live provider status mirroring for dispatched non-final orders (respects Admin manual override)
   const activeDispatched = orders
-    .filter((o) => Boolean(o.providerOrderId) && !isFinalOrderStatus(o.status))
+    .filter(
+      (o) =>
+        Boolean(o.providerOrderId) &&
+        !isFinalOrderStatus(o.status) &&
+        o.manualStatusOverride !== true
+    )
     .slice(0, maxBatch);
 
   if (activeDispatched.length > 0) {
     const statusMap = new Map<string, ProviderOrderStatusResult>();
 
-    // Use fast PerfectPanel v2 multi-order batch check when > 1 active order
     if (activeDispatched.length > 1) {
       try {
         const ids = activeDispatched.map((o) => o.providerOrderId);
@@ -262,7 +293,7 @@ export async function runOrderAutoSyncCycle(params: {
     }
   }
 
-  // Phase 3 (Admin-only): Refund any provider-canceled orders that were mirrored while Admin was offline
+  // Phase 3 (Admin-only): Refund any provider-canceled orders mirrored while Admin was offline
   if (isAdmin) {
     const unrefundedCanceled = orders
       .filter((o) => Boolean(o.providerOrderId) && isCanceledStatus(o.status) && o.refunded !== true)

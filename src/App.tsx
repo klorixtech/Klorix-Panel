@@ -3,6 +3,7 @@ import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import { collection, doc, onSnapshot, query, where } from 'firebase/firestore';
 import { Loader2, Menu, PlusCircle, RefreshCw } from 'lucide-react';
 import type {
+  BrandingSettings,
   DepositRequest,
   OrderRecord,
   PlatformKey,
@@ -20,11 +21,15 @@ import {
   db,
   DEFAULT_PRICING_SETTINGS,
   ensureUserProfile,
-  handleFirestoreError,
   isPermissionDeniedError,
-  OperationType,
   testFirestoreConnection,
 } from './lib/firebase';
+import {
+  applyBrandingToDocument,
+  DEFAULT_BRANDING_SETTINGS,
+  readLocalBrandingCache,
+  writeLocalBrandingCache,
+} from './lib/branding';
 import { formatUsdCompact } from './lib/platforms';
 import { syncProviderServices } from './lib/serviceSync';
 import { loadCatalogServices } from './lib/catalogStore';
@@ -45,6 +50,7 @@ import { AdminPricingView } from './components/admin/AdminPricingView';
 import { AdminDepositsView } from './components/admin/AdminDepositsView';
 import { AdminOrdersView } from './components/admin/AdminOrdersView';
 import { AdminUsersView } from './components/admin/AdminUsersView';
+import { AdminBrandingSeoView } from './components/admin/AdminBrandingSeoView';
 import { AdminFirebaseSetupView } from './components/admin/AdminFirebaseSetupView';
 
 const TAB_LABELS: Record<TabKey, string> = {
@@ -60,6 +66,7 @@ const TAB_LABELS: Record<TabKey, string> = {
   'admin-deposits': 'Admin / Deposits',
   'admin-orders': 'Admin / Manage Orders',
   'admin-users': 'Admin / Users',
+  'admin-branding': 'Admin / Site & SEO',
   'admin-firebase': 'Admin / Firebase & Deploy',
 };
 
@@ -70,6 +77,7 @@ function KlorixAppInner() {
   const [profileError, setProfileError] = useState<string | null>(null);
 
   const [pricing, setPricing] = useState<PricingSettings>(DEFAULT_PRICING_SETTINGS);
+  const [branding, setBranding] = useState<BrandingSettings>(() => readLocalBrandingCache());
   const [provider, setProvider] = useState<ProviderSettings>({
     providerName: 'SMMGen',
     apiUrl: 'https://my.smmgen.com/api/v2',
@@ -118,6 +126,32 @@ function KlorixAppInner() {
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((item) => item.id !== id));
+  }, []);
+
+  // Apply dynamic website title, favicon, meta description, OpenGraph & Schema.org SEO
+  useEffect(() => {
+    applyBrandingToDocument(branding);
+  }, [branding]);
+
+  // Subscribe to public website branding & SEO settings even before login
+  useEffect(() => {
+    const unsub = onSnapshot(
+      doc(db, 'settings', 'branding'),
+      (snap) => {
+        if (snap.exists()) {
+          const merged: BrandingSettings = {
+            ...DEFAULT_BRANDING_SETTINGS,
+            ...(snap.data() as Partial<BrandingSettings>),
+          };
+          setBranding(merged);
+          writeLocalBrandingCache(merged);
+        }
+      },
+      (err) => {
+        if (!isPermissionDeniedError(err)) console.error(err);
+      }
+    );
+    return () => unsub();
   }, []);
 
   // Boot Firestore connectivity verification
@@ -433,7 +467,7 @@ function KlorixAppInner() {
   const handleSignOut = async () => {
     await signOut(auth);
     setActiveTab('new-order');
-    addToast('info', 'Signed out', 'You have been signed out of Klorix Panel.');
+    addToast('info', 'Signed out', `You have been signed out of ${branding.siteName || 'Klorix Panel'}.`);
   };
 
   const handleOrderFromCatalog = (serviceId: string) => {
@@ -445,10 +479,10 @@ function KlorixAppInner() {
   if (!authReady) {
     return (
       <div className="min-h-screen bg-[#07090F] flex flex-col items-center justify-center gap-4 text-slate-300">
-        <KlorixLogoMark className="w-12 h-12" />
+        <KlorixLogoMark className="w-12 h-12" branding={branding} />
         <div className="flex items-center gap-2 text-sm font-medium text-slate-300">
           <Loader2 className="w-4 h-4 animate-spin text-indigo-400" />
-          <span>Loading Klorix Panel...</span>
+          <span>Loading {branding.siteName || 'Klorix Panel'}...</span>
         </div>
       </div>
     );
@@ -458,7 +492,7 @@ function KlorixAppInner() {
   if (!firebaseUser) {
     return (
       <>
-        <AuthScreen onAuthNotice={addToast} />
+        <AuthScreen branding={branding} onAuthNotice={addToast} />
         <ToastContainer toasts={toasts} onDismiss={dismissToast} />
       </>
     );
@@ -519,6 +553,7 @@ function KlorixAppInner() {
     <div className="min-h-screen bg-[#07090F] text-slate-100 w-full overflow-x-hidden">
       <Sidebar
         profile={profile}
+        branding={branding}
         activeTab={safeTab}
         onSelectTab={setActiveTab}
         pendingDepositsCount={pendingDepositsCount}
@@ -547,7 +582,7 @@ function KlorixAppInner() {
             >
               <Menu className="w-5 h-5" />
             </button>
-            <KlorixLogoMark className="lg:hidden w-6 h-6" />
+            <KlorixLogoMark className="lg:hidden w-6 h-6" branding={branding} />
             <span className="text-sm font-semibold text-slate-200 truncate">
               {TAB_LABELS[safeTab]}
             </span>
@@ -590,6 +625,7 @@ function KlorixAppInner() {
             <NewOrderView
               profile={profile}
               pricing={pricing}
+              branding={branding}
               services={services}
               initialPlatform={initialOrderPlatform}
               preselectedServiceId={preselectedServiceId}
@@ -662,6 +698,17 @@ function KlorixAppInner() {
 
           {safeTab === 'admin-users' && isAdmin && (
             <AdminUsersView currentAdmin={profile} users={allUsers} onToast={addToast} />
+          )}
+
+          {safeTab === 'admin-branding' && isAdmin && (
+            <AdminBrandingSeoView
+              branding={branding}
+              onBrandingSaved={(next) => {
+                setBranding(next);
+                writeLocalBrandingCache(next);
+              }}
+              onToast={addToast}
+            />
           )}
 
           {safeTab === 'admin-firebase' && isAdmin && (

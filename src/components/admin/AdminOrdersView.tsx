@@ -1,10 +1,22 @@
 import { useMemo, useState } from 'react';
 import { doc, updateDoc } from 'firebase/firestore';
-import { RefreshCw, Send, RotateCcw, Search, PackageCheck, Loader2, Clock } from 'lucide-react';
+import {
+  RefreshCw,
+  Send,
+  RotateCcw,
+  Search,
+  PackageCheck,
+  Loader2,
+  Clock,
+  Lock,
+  Play,
+  Pause,
+} from 'lucide-react';
 import type { OrderRecord, ProviderSettings } from '../../types/smm';
 import { db, handleFirestoreError, OperationType } from '../../lib/firebase';
 import { smmApiClient } from '../../lib/apiClient';
 import { formatTimestamp, formatUsd, getStatusStyle } from '../../lib/platforms';
+import { formatCustomerOrderId } from '../../lib/branding';
 import {
   cancelAndRefundOrderAtomic,
   isCanceledStatus,
@@ -18,6 +30,15 @@ interface AdminOrdersViewProps {
 }
 
 const STATUS_TABS = ['all', 'Pending', 'Processing', 'In progress', 'Completed', 'Partial', 'Canceled'];
+const EDITABLE_STATUSES = ['Pending', 'Processing', 'In progress', 'Completed', 'Partial', 'Canceled'];
+
+function normalizeSelectStatus(raw: string): string {
+  const lower = (raw || '').trim().toLowerCase();
+  const matched = EDITABLE_STATUSES.find((s) => s.toLowerCase() === lower);
+  if (matched) return matched;
+  if (lower === 'cancelled' || lower === 'refunded' || lower === 'failed') return 'Canceled';
+  return 'Pending';
+}
 
 export function AdminOrdersView({ orders, provider, onToast }: AdminOrdersViewProps) {
   const [filter, setFilter] = useState('all');
@@ -30,6 +51,7 @@ export function AdminOrdersView({ orders, provider, onToast }: AdminOrdersViewPr
       orders.filter(
         (o) =>
           !o.providerOrderId &&
+          o.autoRetryDisabled !== true &&
           !isCanceledStatus(o.status) &&
           o.status.toLowerCase() !== 'completed'
       ).length,
@@ -41,10 +63,13 @@ export function AdminOrdersView({ orders, provider, onToast }: AdminOrdersViewPr
     return orders.filter((o) => {
       if (filter !== 'all' && o.status.toLowerCase() !== filter.toLowerCase()) return false;
       if (!q) return true;
+      const customerId = formatCustomerOrderId(o).toLowerCase();
       return (
         o.userEmail.toLowerCase().includes(q) ||
         o.serviceName.toLowerCase().includes(q) ||
         o.link.toLowerCase().includes(q) ||
+        customerId.includes(q) ||
+        `#${customerId}`.includes(q) ||
         o.providerOrderId.toLowerCase().includes(q) ||
         o.orderId.toLowerCase().includes(q)
       );
@@ -53,6 +78,7 @@ export function AdminOrdersView({ orders, provider, onToast }: AdminOrdersViewPr
 
   const handleDispatch = async (order: OrderRecord) => {
     setBusyId(order.orderId);
+    const labelId = formatCustomerOrderId(order);
     try {
       const res = await smmApiClient.placeOrder({
         service: order.providerServiceId,
@@ -71,11 +97,17 @@ export function AdminOrdersView({ orders, provider, onToast }: AdminOrdersViewPr
         providerOrderId,
         status: 'Pending',
         needsDispatch: false,
+        autoRetryDisabled: false,
+        manualStatusOverride: false,
         providerError: '',
         updatedAt: Date.now(),
       });
 
-      onToast('success', 'Order dispatched', `Provider accepted order as #${providerOrderId}.`);
+      onToast(
+        'success',
+        `Order #${labelId} dispatched`,
+        `Submitted to provider API (API #${providerOrderId}).`
+      );
     } catch (err) {
       onToast(
         'error',
@@ -90,6 +122,7 @@ export function AdminOrdersView({ orders, provider, onToast }: AdminOrdersViewPr
   const handleSyncStatus = async (order: OrderRecord) => {
     if (!order.providerOrderId) return;
     setBusyId(order.orderId);
+    const labelId = formatCustomerOrderId(order);
     try {
       const res = await smmApiClient.checkOrderStatus(
         order.providerOrderId,
@@ -101,17 +134,18 @@ export function AdminOrdersView({ orders, provider, onToast }: AdminOrdersViewPr
         await cancelAndRefundOrderAtomic(order.orderId, order.userId, 'Canceled by provider');
         onToast(
           'warning',
-          `Order #${order.providerOrderId} canceled by provider`,
+          `Order #${labelId} canceled by provider`,
           `Automatically refunded ${formatUsd(order.chargeUsd, 4)} USD to ${order.userEmail}.`
         );
       } else {
         await updateDoc(doc(db, 'orders', order.orderId), {
           status: nextStatus,
+          manualStatusOverride: false,
           startCount: res.start_count !== undefined ? String(res.start_count) : order.startCount,
           remains: res.remains !== undefined ? String(res.remains) : order.remains,
           updatedAt: Date.now(),
         });
-        onToast('success', `Order #${order.providerOrderId} synced`, `Status: ${nextStatus}`);
+        onToast('success', `Order #${labelId} synced`, `Live API status: ${nextStatus}`);
       }
     } catch (err) {
       onToast(
@@ -119,6 +153,90 @@ export function AdminOrdersView({ orders, provider, onToast }: AdminOrdersViewPr
         'Sync failed',
         err instanceof Error ? err.message : 'Could not fetch order status.'
       );
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleManualStatusChange = async (order: OrderRecord, nextStatus: string) => {
+    const currentNormalized = normalizeSelectStatus(order.status);
+    if (nextStatus === currentNormalized) return;
+
+    const labelId = formatCustomerOrderId(order);
+    setBusyId(order.orderId);
+    try {
+      if (nextStatus === 'Canceled') {
+        await cancelAndRefundOrderAtomic(order.orderId, order.userId, 'Canceled by admin');
+        onToast(
+          'success',
+          `Order #${labelId} canceled & locked`,
+          order.refunded
+            ? 'Status set to Canceled. Auto-retry permanently disabled.'
+            : `Refunded ${formatUsd(order.chargeUsd, 4)} USD to ${order.userEmail}. Auto-retry permanently disabled.`
+        );
+        return;
+      }
+
+      const isLocalQueued = !order.providerOrderId;
+      if (nextStatus === 'Pending') {
+        await updateDoc(doc(db, 'orders', order.orderId), {
+          status: 'Pending',
+          manualStatusOverride: false,
+          updatedAt: Date.now(),
+        });
+        onToast(
+          'info',
+          `Order #${labelId} set to Pending`,
+          isLocalQueued && order.autoRetryDisabled
+            ? 'Auto-retry is currently paused. Click Resume Auto if you want it sent to API.'
+            : 'Status updated to Pending.'
+        );
+      } else {
+        await updateDoc(doc(db, 'orders', order.orderId), {
+          status: nextStatus,
+          manualStatusOverride: true,
+          needsDispatch: false,
+          autoRetryDisabled: isLocalQueued ? true : Boolean(order.autoRetryDisabled),
+          updatedAt: Date.now(),
+        });
+        onToast(
+          'success',
+          `Order #${labelId} set to ${nextStatus}`,
+          isLocalQueued
+            ? 'Manual status locked. Auto-retry disabled so it will not auto-send to API.'
+            : 'Manual status applied and protected from background overwrite.'
+        );
+      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `orders/${order.orderId}`);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleToggleAutoRetry = async (order: OrderRecord) => {
+    if (order.providerOrderId || isCanceledStatus(order.status)) return;
+    const labelId = formatCustomerOrderId(order);
+    const willDisable = order.autoRetryDisabled !== true;
+
+    setBusyId(order.orderId);
+    try {
+      await updateDoc(doc(db, 'orders', order.orderId), {
+        autoRetryDisabled: willDisable,
+        needsDispatch: !willDisable,
+        status: willDisable ? order.status : 'Pending',
+        manualStatusOverride: willDisable ? Boolean(order.manualStatusOverride) : false,
+        updatedAt: Date.now(),
+      });
+      onToast(
+        willDisable ? 'warning' : 'success',
+        willDisable ? `Auto-retry paused for #${labelId}` : `Auto-retry resumed for #${labelId}`,
+        willDisable
+          ? 'This queued order will NOT auto-send to the API even after funds are added.'
+          : 'This order will automatically submit to the API once provider balance is available.'
+      );
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `orders/${order.orderId}`);
     } finally {
       setBusyId(null);
     }
@@ -154,13 +272,14 @@ export function AdminOrdersView({ orders, provider, onToast }: AdminOrdersViewPr
 
   const handleCancelAndRefund = async (order: OrderRecord) => {
     if (isCanceledStatus(order.status)) return;
+    const labelId = formatCustomerOrderId(order);
     setBusyId(order.orderId);
     try {
       await cancelAndRefundOrderAtomic(order.orderId, order.userId, 'Canceled by admin');
       onToast(
         'success',
-        'Order canceled & refunded',
-        `Refunded ${formatUsd(order.chargeUsd, 4)} USD to ${order.userEmail}.`
+        `Order #${labelId} canceled & refunded`,
+        `Refunded ${formatUsd(order.chargeUsd, 4)} USD to ${order.userEmail}. Permanently locked from auto-retry.`
       );
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, `orders/${order.orderId}`);
@@ -174,7 +293,7 @@ export function AdminOrdersView({ orders, provider, onToast }: AdminOrdersViewPr
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
         <div>
           <p className="text-xs text-slate-400">
-            {orders.length.toLocaleString()} total orders · Auto-retries pending orders &amp; mirrors API status every 30s
+            {orders.length.toLocaleString()} total orders · Full manual status control &amp; permanent auto-retry lock
           </p>
           <h1 className="font-display text-2xl sm:text-3xl font-bold text-white tracking-tight mt-1">
             Manage All Orders
@@ -192,7 +311,7 @@ export function AdminOrdersView({ orders, provider, onToast }: AdminOrdersViewPr
             {syncingAll
               ? 'Retrying & Syncing...'
               : awaitingDispatchCount > 0
-                ? `Retry ${awaitingDispatchCount} Pending & Sync`
+                ? `Retry ${awaitingDispatchCount} Queued & Sync`
                 : 'Sync Live Statuses'}
           </button>
 
@@ -202,7 +321,7 @@ export function AdminOrdersView({ orders, provider, onToast }: AdminOrdersViewPr
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search user email, link, or order ID..."
+              placeholder="Search user, link, order ID, or API ID..."
               className="w-full rounded-xl bg-slate-900/90 border border-slate-800 pl-10 pr-4 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500"
             />
           </div>
@@ -238,23 +357,31 @@ export function AdminOrdersView({ orders, provider, onToast }: AdminOrdersViewPr
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-slate-800/80 text-xs font-medium text-slate-400">
-                  <th className="py-3 px-6">Order & User</th>
-                  <th className="py-3 px-4">Service & Target</th>
+                  <th className="py-3 px-6">Order &amp; User</th>
+                  <th className="py-3 px-4">Service &amp; Target</th>
                   <th className="py-3 px-4 text-right">Qty</th>
                   <th className="py-3 px-4 text-right">Charge / Profit</th>
-                  <th className="py-3 px-4">Status</th>
-                  <th className="py-3 px-6 text-right">Controls</th>
+                  <th className="py-3 px-4">Status Control</th>
+                  <th className="py-3 px-6 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/60 text-xs">
                 {filtered.map((ord) => {
                   const st = getStatusStyle(ord.status);
                   const isBusy = busyId === ord.orderId;
+                  const labelId = formatCustomerOrderId(ord);
+                  const isCanceled = isCanceledStatus(ord.status);
+                  const isCompleted = ord.status.toLowerCase() === 'completed';
+                  const isQueuedLocally = !ord.providerOrderId;
+                  const isAutoPaused = ord.autoRetryDisabled === true;
+                  const currentStatusValue = normalizeSelectStatus(ord.status);
+
                   return (
                     <tr key={ord.orderId} className="hover:bg-slate-800/30">
                       <td className="py-3.5 px-6 whitespace-nowrap">
-                        <p className="font-mono text-slate-200 font-medium">
-                          #{ord.providerOrderId || ord.orderId.slice(-6)}
+                        <p className="font-mono text-white font-semibold">#{labelId}</p>
+                        <p className="text-[10px] font-mono text-slate-500 mt-0.5">
+                          {ord.providerOrderId ? `API #${ord.providerOrderId}` : 'Local Queue'}
                         </p>
                         <p className="text-[11px] text-slate-400 truncate max-w-[170px] mt-0.5">
                           {ord.userEmail}
@@ -276,37 +403,95 @@ export function AdminOrdersView({ orders, provider, onToast }: AdminOrdersViewPr
                           +{formatUsd(ord.profitUsd, 4)} profit
                         </div>
                       </td>
-                      <td className={`py-3.5 px-4 font-medium whitespace-nowrap ${st.textClass}`}>
-                        <div>{st.label}</div>
-                        <div className="text-[11px] text-slate-500 font-mono">
+                      <td className="py-3.5 px-4 whitespace-nowrap">
+                        <select
+                          aria-label={`Change status for order #${labelId}`}
+                          disabled={isBusy}
+                          value={currentStatusValue}
+                          onChange={(e) => handleManualStatusChange(ord, e.target.value)}
+                          className={`rounded-lg bg-slate-950/90 border border-slate-700/90 px-2.5 py-1.5 text-xs font-semibold focus:outline-none focus:border-indigo-500 cursor-pointer disabled:opacity-60 ${st.textClass}`}
+                        >
+                          {EDITABLE_STATUSES.map((opt) => (
+                            <option
+                              key={opt}
+                              value={opt}
+                              className="bg-slate-950 text-slate-100 font-medium"
+                            >
+                              {opt}
+                            </option>
+                          ))}
+                        </select>
+
+                        <div className="text-[11px] text-slate-500 font-mono mt-1">
                           Rem: {ord.remains || '0'}
                         </div>
-                        {!ord.providerOrderId && !isCanceledStatus(ord.status) && (
-                          <div
-                            title={ord.providerError || 'Waiting for provider balance - auto-retrying'}
-                            className="inline-flex items-center gap-1 text-[10px] text-amber-400 mt-0.5 max-w-[160px] truncate"
-                          >
-                            <Clock className="w-3 h-3 shrink-0" />
-                            Auto-retry{ord.retryCount ? ` #${ord.retryCount}` : ''}
-                          </div>
+
+                        {isQueuedLocally && !isCanceled && !isCompleted && (
+                          isAutoPaused ? (
+                            <div
+                              title="Auto-retry is locked. This order will never auto-send to the API."
+                              className="inline-flex items-center gap-1 text-[10px] text-rose-400 mt-0.5"
+                            >
+                              <Lock className="w-3 h-3 shrink-0" />
+                              Auto-retry locked
+                            </div>
+                          ) : (
+                            <div
+                              title={ord.providerError || 'Waiting for provider balance - auto-retrying'}
+                              className="inline-flex items-center gap-1 text-[10px] text-amber-400 mt-0.5 max-w-[160px] truncate"
+                            >
+                              <Clock className="w-3 h-3 shrink-0" />
+                              Auto-retry{ord.retryCount ? ` #${ord.retryCount}` : ''}
+                            </div>
+                          )
                         )}
                       </td>
                       <td className="py-3.5 px-6 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1.5">
-                          {!ord.providerOrderId && ord.status.toLowerCase() !== 'canceled' && (
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => handleDispatch(ord)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-medium transition-colors cursor-pointer"
-                            >
-                              {isBusy ? (
-                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                              ) : (
-                                <Send className="w-3.5 h-3.5" />
-                              )}
-                              Dispatch
-                            </button>
+                          {isQueuedLocally && !isCanceled && !isCompleted && (
+                            <>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => handleToggleAutoRetry(ord)}
+                                title={
+                                  isAutoPaused
+                                    ? 'Resume automatic dispatch when API has funds'
+                                    : 'Pause automatic dispatch so it stays local'
+                                }
+                                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                                  isAutoPaused
+                                    ? 'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-500/30 text-emerald-300'
+                                    : 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-500/30 text-amber-300'
+                                }`}
+                              >
+                                {isAutoPaused ? (
+                                  <>
+                                    <Play className="w-3 h-3" />
+                                    Resume Auto
+                                  </>
+                                ) : (
+                                  <>
+                                    <Pause className="w-3 h-3" />
+                                    Pause Auto
+                                  </>
+                                )}
+                              </button>
+
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => handleDispatch(ord)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-medium transition-colors cursor-pointer"
+                              >
+                                {isBusy ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <Send className="w-3.5 h-3.5" />
+                                )}
+                                Dispatch
+                              </button>
+                            </>
                           )}
                           {ord.providerOrderId && (
                             <button
@@ -326,7 +511,7 @@ export function AdminOrdersView({ orders, provider, onToast }: AdminOrdersViewPr
                               Refunded
                             </span>
                           ) : (
-                            ord.status.toLowerCase() !== 'completed' && (
+                            !isCompleted && !isCanceled && (
                               <button
                                 type="button"
                                 disabled={isBusy}
@@ -334,7 +519,7 @@ export function AdminOrdersView({ orders, provider, onToast }: AdminOrdersViewPr
                                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 transition-colors cursor-pointer"
                               >
                                 <RotateCcw className="w-3.5 h-3.5" />
-                                Refund
+                                Cancel &amp; Refund
                               </button>
                             )
                           )}

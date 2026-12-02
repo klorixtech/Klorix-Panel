@@ -69,6 +69,28 @@ service cloud.firestore {
       allow list, create, update, delete: if isAdmin();
     }
 
+    // 3b. Website branding, logo, SEO & Order ID prefix config (public read for login screen & SEO)
+    match /settings/branding {
+      allow get: if true;
+      allow create, update, delete: if isAdmin();
+    }
+
+    // 3c. Atomic sequential Order ID counter (Members can only increment by +1 inside order transaction)
+    match /settings/orderCounter {
+      allow get: if isSignedIn();
+      allow create: if isSignedIn()
+        && incoming().keys().hasOnly(['nextNumber', 'updatedAt'])
+        && incoming().nextNumber is int
+        && incoming().nextNumber >= 1;
+      allow update: if isAdmin() || (
+        isSignedIn()
+        && incoming().keys().hasOnly(['nextNumber', 'updatedAt'])
+        && incoming().nextNumber is int
+        && incoming().nextNumber == existing().nextNumber + 1
+      );
+      allow delete: if isAdmin();
+    }
+
     // 4. Admin role markers
     match /admins/{uid} {
       allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
@@ -172,9 +194,11 @@ service cloud.firestore {
               && incoming().status is string && incoming().status.size() <= 40
             )
             ||
-            // Auto-retry dispatch on queued Pending orders (cannot alter price, qty, link, or cancel)
+            // Auto-retry dispatch on queued Pending orders (blocked if Admin canceled or paused auto-retry!)
             (
               (!('providerOrderId' in existing()) || existing().providerOrderId == '')
+              && existing().status == 'Pending'
+              && (!('autoRetryDisabled' in existing()) || existing().autoRetryDisabled != true)
               && incoming().diff(existing()).affectedKeys().hasOnly(['providerOrderId', 'status', 'needsDispatch', 'providerError', 'retryCount', 'lastRetryAt', 'updatedAt'])
               && incoming().status == 'Pending'
               && incoming().providerOrderId is string && incoming().providerOrderId.size() <= 64

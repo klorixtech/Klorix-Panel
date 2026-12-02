@@ -8,39 +8,62 @@ import {
 import { Eye, EyeOff, Loader2, ArrowRight, ShieldCheck, Layers, Wallet } from 'lucide-react';
 import { auth, googleProvider } from '../lib/firebase';
 
+import type { BrandingSettings } from '../types/smm';
+import { sanitizeSafeImageSrc } from '../lib/branding';
 import klorixLogoImg from '../assets/klorix-logo.png';
 import klorixIconImg from '../assets/klorix-icon.png';
 
 interface AuthScreenProps {
+  branding?: BrandingSettings;
   onAuthNotice?: (type: 'success' | 'error' | 'info', title: string, message?: string) => void;
 }
 
-export function KlorixLogoMark({ className = 'w-8 h-8' }: { className?: string }) {
+export function KlorixLogoMark({
+  className = 'w-8 h-8',
+  branding,
+}: {
+  className?: string;
+  branding?: BrandingSettings;
+}) {
+  const src = sanitizeSafeImageSrc(branding?.iconUrl) || klorixIconImg;
+  const alt = branding?.siteName || 'Klorix Panel';
   return (
     <img
-      src={klorixIconImg}
-      alt="Klorix Panel"
+      src={src}
+      alt={alt}
       className={`${className} object-contain shrink-0 select-none`}
     />
   );
 }
 
-export function KlorixWordmark({ className = 'h-7' }: { className?: string }) {
+export function KlorixWordmark({
+  className = 'h-7',
+  branding,
+}: {
+  className?: string;
+  branding?: BrandingSettings;
+}) {
+  const customLogo = sanitizeSafeImageSrc(branding?.logoUrl);
+  const siteName = branding?.siteName?.trim() || 'Klorix Panel';
+  const subtitle = branding?.siteSubtitle !== undefined ? branding.siteSubtitle.trim() : 'Panel';
+
   return (
     <span className="inline-flex items-center gap-2 shrink-0 select-none">
       <img
-        src={klorixLogoImg}
-        alt="Klorix Panel"
-        className={`${className} w-auto object-contain`}
+        src={customLogo || klorixLogoImg}
+        alt={siteName}
+        className={`${className} w-auto max-w-[160px] object-contain`}
       />
-      <span className="font-display text-xs font-semibold tracking-wider text-slate-400 uppercase whitespace-nowrap">
-        Panel
-      </span>
+      {subtitle && (
+        <span className="font-display text-xs font-semibold tracking-wider text-slate-400 uppercase whitespace-nowrap">
+          {subtitle}
+        </span>
+      )}
     </span>
   );
 }
 
-export function AuthScreen({ onAuthNotice }: AuthScreenProps) {
+export function AuthScreen({ branding, onAuthNotice }: AuthScreenProps) {
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -138,7 +161,7 @@ export function AuthScreen({ onAuthNotice }: AuthScreenProps) {
       {/* Left Column: Full-Bleed Editorial Product Showcase */}
       <div className="relative z-10 lg:col-span-7 flex flex-col justify-between px-6 sm:px-10 lg:px-14 xl:px-20 2xl:px-24 py-8 sm:py-10 lg:py-14 bg-gradient-to-br from-[#0B1122]/90 via-[#07090F] to-[#0D1022]/85">
         <div className="flex items-center justify-between gap-4">
-          <KlorixWordmark className="h-9 sm:h-10" />
+          <KlorixWordmark className="h-9 sm:h-10" branding={branding} />
           <span className="text-[11px] font-mono uppercase tracking-widest text-slate-400">
             SMM Workspace
           </span>
@@ -241,7 +264,9 @@ export function AuthScreen({ onAuthNotice }: AuthScreenProps) {
 
               <div className="mb-6">
                 <h2 className="font-display text-xl font-semibold text-white">
-                  {mode === 'login' ? 'Sign in to Klorix Panel' : 'Create your account'}
+                  {mode === 'login'
+                    ? `Sign in to ${branding?.siteName?.trim() || 'Klorix Panel'}`
+                    : 'Create your account'}
                 </h2>
                 <p className="text-xs text-slate-400 mt-1">
                   {mode === 'login'

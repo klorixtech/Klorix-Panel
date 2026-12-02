@@ -65,6 +65,21 @@ export interface ProviderSettings {
   updatedAt: string;
 }
 
+export interface BrandingSettings {
+  siteName: string;
+  siteSubtitle: string;
+  logoUrl: string;
+  iconUrl: string;
+  seoTitle: string;
+  seoDescription: string;
+  seoKeywords: string;
+  ogImageUrl: string;
+  googleSiteVerification: string;
+  orderIdPrefix: string;
+  orderStartNumber: number;
+  updatedAt: string;
+}
+
 export interface SmmService {
   serviceId: string;
   providerServiceId: string;
@@ -113,11 +128,14 @@ export interface OrderRecord {
   chargeUsd: number;
   profitUsd: number;
   providerOrderId: string;
+  displayOrderId?: string;
   status: string;
   startCount: string;
   remains: string;
   source?: 'web' | 'api';
   needsDispatch?: boolean;
+  autoRetryDisabled?: boolean;
+  manualStatusOverride?: boolean;
   providerError?: string;
   retryCount?: number;
   lastRetryAt?: number;
@@ -184,6 +202,7 @@ export type TabKey =
   | 'admin-deposits'
   | 'admin-orders'
   | 'admin-users'
+  | 'admin-branding'
   | 'admin-firebase';
 
 export interface ToastItem {

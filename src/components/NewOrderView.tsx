@@ -13,6 +13,7 @@ import {
   Package,
 } from 'lucide-react';
 import type {
+  BrandingSettings,
   OrderRecord,
   PlatformKey,
   PricingSettings,
@@ -20,7 +21,7 @@ import type {
   TabKey,
   UserProfile,
 } from '../types/smm';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { db, isPermissionDeniedError } from '../lib/firebase';
 import { smmApiClient } from '../lib/apiClient';
 import {
   calculateOrderCharge,
@@ -32,6 +33,7 @@ import {
   resolveServicePlatform,
   sortServicesPopularFirst,
 } from '../lib/platforms';
+import { sanitizeOrderPrefix } from '../lib/branding';
 import { isPermanentProviderRejection } from '../lib/orderAutoSync';
 import { PlatformGrid } from './PlatformGrid';
 import { PlatformIcon } from './PlatformIcon';
@@ -39,6 +41,7 @@ import { PlatformIcon } from './PlatformIcon';
 interface NewOrderViewProps {
   profile: UserProfile;
   pricing: PricingSettings;
+  branding: BrandingSettings;
   services: SmmService[];
   initialPlatform: PlatformKey | 'all';
   preselectedServiceId: string | null;
@@ -61,6 +64,7 @@ interface ParsedMassLine {
 export function NewOrderView({
   profile,
   pricing,
+  branding,
   services,
   initialPlatform,
   preselectedServiceId,
@@ -258,7 +262,7 @@ export function NewOrderView({
     svc: SmmService,
     targetLink: string,
     qty: number
-  ): Promise<{ providerOrderId: string; chargeUsd: number }> => {
+  ): Promise<{ displayOrderId: string; providerOrderId: string; chargeUsd: number }> => {
     const sellRate = calculateSellingRate(svc.providerRate, pricing.profitMarginPercent);
     const charge = calculateOrderCharge(qty, sellRate);
     const cost = calculateOrderCharge(qty, svc.providerRate);
@@ -297,13 +301,51 @@ export function NewOrderView({
     }
 
     const now = Date.now();
+    const nowIso = new Date(now).toISOString();
     const orderId = `ord_${now}_${Math.random().toString(36).slice(2, 7)}`;
     const userRef = doc(db, 'users', profile.uid);
     const orderRef = doc(db, 'orders', orderId);
+    const counterRef = doc(db, 'settings', 'orderCounter');
+    const prefix = sanitizeOrderPrefix(branding.orderIdPrefix);
+    const startBase = Math.max(1, Math.floor(Number(branding.orderStartNumber) || 100001));
+    let assignedDisplayOrderId = `${prefix}${startBase}`;
 
-    try {
+    const buildOrderRecord = (displayOrderId: string): OrderRecord => ({
+      orderId,
+      displayOrderId,
+      userId: profile.uid,
+      userEmail: profile.email,
+      serviceId: svc.serviceId,
+      providerServiceId: svc.providerServiceId,
+      serviceName: svc.name,
+      platform: svc.platform,
+      link: targetLink,
+      quantity: qty,
+      ratePer1kUsd: sellRate,
+      providerRatePer1kUsd: svc.providerRate,
+      costUsd: cost,
+      chargeUsd: charge,
+      profitUsd: profit,
+      providerOrderId,
+      status: initialStatus,
+      startCount: '0',
+      remains: String(qty),
+      source: 'web',
+      needsDispatch,
+      autoRetryDisabled: false,
+      manualStatusOverride: false,
+      providerError,
+      retryCount: 0,
+      refunded: false,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    const runOrderCommit = async (useSequentialCounter: boolean) => {
       await runTransaction(db, async (tx) => {
         const userSnap = await tx.get(userRef);
+        const counterSnap = useSequentialCounter ? await tx.get(counterRef) : null;
+
         if (!userSnap.exists()) throw new Error('User wallet profile not found.');
         const currentBalance = Number(userSnap.data().balanceUsd) || 0;
         const currentSpent = Number(userSnap.data().totalSpentUsd) || 0;
@@ -313,54 +355,66 @@ export function NewOrderView({
           throw new Error('Insufficient USD balance to complete this order.');
         }
 
+        let displayId: string;
+        if (useSequentialCounter) {
+          const assignedNumber =
+            counterSnap && counterSnap.exists()
+              ? Math.max(1, Math.floor(Number(counterSnap.data().nextNumber) || startBase))
+              : startBase;
+          displayId = `${prefix}${assignedNumber}`;
+          if (counterSnap && counterSnap.exists()) {
+            tx.update(counterRef, {
+              nextNumber: assignedNumber + 1,
+              updatedAt: nowIso,
+            });
+          } else {
+            tx.set(counterRef, {
+              nextNumber: assignedNumber + 1,
+              updatedAt: nowIso,
+            });
+          }
+        } else {
+          // Graceful fallback if Firestore rules for settings/orderCounter are not published yet
+          const fallbackNum = Math.max(100001, Number(String(now).slice(-6)) || 100001);
+          displayId = `${prefix}${fallbackNum}`;
+        }
+
+        assignedDisplayOrderId = displayId;
+
         tx.update(userRef, {
           balanceUsd: Number((currentBalance - charge).toFixed(6)),
           totalSpentUsd: Number((currentSpent + charge).toFixed(6)),
           totalOrders: currentOrders + 1,
-          updatedAt: new Date(now).toISOString(),
+          updatedAt: nowIso,
         });
 
-        const newOrder: OrderRecord = {
-          orderId,
-          userId: profile.uid,
-          userEmail: profile.email,
-          serviceId: svc.serviceId,
-          providerServiceId: svc.providerServiceId,
-          serviceName: svc.name,
-          platform: svc.platform,
-          link: targetLink,
-          quantity: qty,
-          ratePer1kUsd: sellRate,
-          providerRatePer1kUsd: svc.providerRate,
-          costUsd: cost,
-          chargeUsd: charge,
-          profitUsd: profit,
-          providerOrderId,
-          status: initialStatus,
-          startCount: '0',
-          remains: String(qty),
-          source: 'web',
-          needsDispatch,
-          providerError,
-          retryCount: 0,
-          refunded: false,
-          createdAt: now,
-          updatedAt: now,
-        };
-
-        tx.set(orderRef, newOrder);
+        tx.set(orderRef, buildOrderRecord(displayId));
       });
+    };
+
+    try {
+      await runOrderCommit(true);
     } catch (dbErr) {
-      const raw = dbErr instanceof Error ? dbErr.message : String(dbErr);
-      if (/quota|resource-exhausted/i.test(raw)) {
-        throw new Error(
-          'Firebase Firestore daily free quota is temporarily full. It resets automatically at midnight PT (or upgrade Firebase to Blaze plan).'
-        );
+      if (isPermissionDeniedError(dbErr)) {
+        // Fallback smoothly without counter write so orders never break before Firestore rules are republished
+        try {
+          await runOrderCommit(false);
+        } catch (fallbackErr) {
+          const rawFallback = fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr);
+          throw new Error(rawFallback || 'Could not save order to database.');
+        }
+      } else {
+        const raw = dbErr instanceof Error ? dbErr.message : String(dbErr);
+        if (/quota|resource-exhausted/i.test(raw)) {
+          throw new Error(
+            'Firebase Firestore daily free quota is temporarily full. It resets automatically at midnight PT (or upgrade Firebase to Blaze plan).'
+          );
+        }
+        throw new Error(raw || 'Could not save order to database.');
       }
-      throw new Error(raw || 'Could not save order to database.');
     }
 
-    return { providerOrderId, chargeUsd: charge };
+    return { displayOrderId: assignedDisplayOrderId, providerOrderId, chargeUsd: charge };
   };
 
   const handlePlaceOrder = async (e: React.FormEvent) => {
@@ -396,7 +450,7 @@ export function NewOrderView({
 
     setSubmitting(true);
     try {
-      const { providerOrderId } = await submitSingleOrderRecord(
+      const { displayOrderId } = await submitSingleOrderRecord(
         activeService,
         trimmedLink,
         numericQty
@@ -404,7 +458,7 @@ export function NewOrderView({
       setLink('');
       onToast(
         'success',
-        providerOrderId ? `Order #${providerOrderId} placed` : 'Order received (Pending)',
+        `Order #${displayOrderId} placed`,
         `Charged ${formatUsd(totalChargeUsd, 4)} for ${numericQty.toLocaleString()} units.`
       );
       onNavigate('orders');
