@@ -121,6 +121,7 @@ export interface OrderRecord {
   providerError?: string;
   retryCount?: number;
   lastRetryAt?: number;
+  refunded?: boolean;
   createdAt: number;
   updatedAt: number;
 }

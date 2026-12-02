@@ -63,9 +63,10 @@ service cloud.firestore {
         && incoming().profitMarginPercent is number && incoming().profitMarginPercent >= 0 && incoming().profitMarginPercent <= 500;
     }
 
-    // 3. Admin-only Provider API credentials (strictly blocked from regular users)
+    // 3. Provider API config (written strictly by Admin; read by server proxy for signed-in order/status sync)
     match /settings/provider {
-      allow get, create, update, delete: if isAdmin();
+      allow get: if isSignedIn();
+      allow list, create, update, delete: if isAdmin();
     }
 
     // 4. Admin role markers
@@ -163,7 +164,22 @@ service cloud.firestore {
           isSignedIn()
           && existing().userId == request.auth.uid
           && incoming().userId == existing().userId
-          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'startCount', 'remains', 'updatedAt'])
+          && (
+            // Mirror live status from provider API on already-dispatched orders
+            (
+              existing().providerOrderId is string && existing().providerOrderId != ''
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'startCount', 'remains', 'updatedAt'])
+              && incoming().status is string && incoming().status.size() <= 40
+            )
+            ||
+            // Auto-retry dispatch on queued Pending orders (cannot alter price, qty, link, or cancel)
+            (
+              (!('providerOrderId' in existing()) || existing().providerOrderId == '')
+              && incoming().diff(existing()).affectedKeys().hasOnly(['providerOrderId', 'status', 'needsDispatch', 'providerError', 'retryCount', 'lastRetryAt', 'updatedAt'])
+              && incoming().status == 'Pending'
+              && incoming().providerOrderId is string && incoming().providerOrderId.size() <= 64
+            )
+          )
         )
       );
       allow delete: if isValidId(orderId) && isAdmin();

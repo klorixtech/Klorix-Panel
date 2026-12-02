@@ -174,7 +174,7 @@ export function AdminOrdersView({ orders, provider, onToast }: AdminOrdersViewPr
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
         <div>
           <p className="text-xs text-slate-400">
-            {orders.length.toLocaleString()} total orders · Auto-retries pending orders every 45s
+            {orders.length.toLocaleString()} total orders · Auto-retries pending orders &amp; mirrors API status every 30s
           </p>
           <h1 className="font-display text-2xl sm:text-3xl font-bold text-white tracking-tight mt-1">
             Manage All Orders
@@ -321,7 +321,11 @@ export function AdminOrdersView({ orders, provider, onToast }: AdminOrdersViewPr
                               Sync
                             </button>
                           )}
-                          {ord.status.toLowerCase() !== 'canceled' &&
+                          {ord.refunded === true ? (
+                            <span className="px-2 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-[11px] font-medium text-emerald-400">
+                              Refunded
+                            </span>
+                          ) : (
                             ord.status.toLowerCase() !== 'completed' && (
                               <button
                                 type="button"
@@ -332,7 +336,8 @@ export function AdminOrdersView({ orders, provider, onToast }: AdminOrdersViewPr
                                 <RotateCcw className="w-3.5 h-3.5" />
                                 Refund
                               </button>
-                            )}
+                            )
+                          )}
                         </div>
                       </td>
                     </tr>

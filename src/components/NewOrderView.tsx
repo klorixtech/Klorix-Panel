@@ -343,6 +343,7 @@ export function NewOrderView({
           needsDispatch,
           providerError,
           retryCount: 0,
+          refunded: false,
           createdAt: now,
           updatedAt: now,
         };

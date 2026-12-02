@@ -371,7 +371,7 @@ function KlorixAppInner() {
   useEffect(() => {
     if (!profile) return;
     const isAdminUser = profile.role === 'admin';
-    const intervalMs = isAdminUser ? 45_000 : 60_000;
+    const intervalMs = 30_000;
 
     const tick = async () => {
       if (orderSyncBusyRef.current) return;
@@ -384,13 +384,20 @@ function KlorixAppInner() {
           orders: currentOrders,
           isAdmin: isAdminUser,
           provider: latestProviderRef.current,
-          maxBatch: isAdminUser ? 15 : 8,
+          maxBatch: isAdminUser ? 25 : 15,
         });
         if (isAdminUser && res.dispatched > 0) {
           addToast(
             'success',
             `${res.dispatched} pending order${res.dispatched > 1 ? 's' : ''} confirmed`,
             'Auto-retry successfully dispatched waiting orders to the SMM provider.'
+          );
+        }
+        if (isAdminUser && res.canceledRefunded > 0) {
+          addToast(
+            'info',
+            `${res.canceledRefunded} canceled order${res.canceledRefunded > 1 ? 's' : ''} refunded`,
+            'Automatically refunded client USD wallet for provider-canceled orders.'
           );
         }
       } catch {
@@ -400,10 +407,10 @@ function KlorixAppInner() {
       }
     };
 
-    // Initial check shortly after login, then periodic interval
+    // Initial check 3s after login, then every 30s
     const bootTimer = setTimeout(() => {
       void tick();
-    }, 6_000);
+    }, 3_000);
     const loop = setInterval(() => {
       void tick();
     }, intervalMs);

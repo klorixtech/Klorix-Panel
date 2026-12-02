@@ -2,10 +2,12 @@ import crypto from 'node:crypto';
 import dns from 'node:dns/promises';
 
 const FIREBASE_PROJECT_ID = 'klorix-panel';
+const FIRESTORE_BASE = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents`;
 const GOOGLE_CERTS_URL =
   'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
 
 let certCache = null;
+let providerCache = null;
 
 function base64UrlDecode(segment) {
   const pad = segment.length % 4 === 0 ? '' : '='.repeat(4 - (segment.length % 4));
@@ -83,7 +85,55 @@ async function verifyFirebaseIdToken(authHeader) {
     throw new Error('Invalid Firebase token signature.');
   }
 
-  return { uid: payload.sub, email: payload.email };
+  return { uid: payload.sub, email: payload.email, token };
+}
+
+async function checkIsAdmin(uid, idToken) {
+  if (!uid || !/^[a-zA-Z0-9_-]{1,128}$/.test(uid)) return false;
+  try {
+    const res = await fetch(`${FIRESTORE_BASE}/admins/${encodeURIComponent(uid)}`, {
+      headers: { Authorization: `Bearer ${idToken}` },
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+async function fetchProviderFromFirestore(idToken) {
+  const now = Date.now();
+  if (providerCache && providerCache.expiresAt > now) {
+    return { apiUrl: providerCache.apiUrl, apiKey: providerCache.apiKey, rulesDenied: false };
+  }
+
+  const res = await fetch(`${FIRESTORE_BASE}/settings/provider`, {
+    headers: { Authorization: `Bearer ${idToken}` },
+  });
+
+  if (res.status === 403) {
+    if (providerCache && providerCache.apiUrl && providerCache.apiKey) {
+      return { apiUrl: providerCache.apiUrl, apiKey: providerCache.apiKey, rulesDenied: false };
+    }
+    return { apiUrl: '', apiKey: '', rulesDenied: true };
+  }
+
+  if (!res.ok) {
+    if (providerCache && providerCache.apiUrl && providerCache.apiKey) {
+      return { apiUrl: providerCache.apiUrl, apiKey: providerCache.apiKey, rulesDenied: false };
+    }
+    return { apiUrl: '', apiKey: '', rulesDenied: false };
+  }
+
+  const doc = await res.json();
+  const fields = doc && doc.fields ? doc.fields : {};
+  const apiUrl = String((fields.apiUrl && fields.apiUrl.stringValue) || '').trim();
+  const apiKey = String((fields.apiKey && fields.apiKey.stringValue) || '').trim();
+
+  if (apiUrl && apiKey) {
+    providerCache = { apiUrl, apiKey, expiresAt: now + 60_000 };
+  }
+
+  return { apiUrl, apiKey, rulesDenied: false };
 }
 
 function isPrivateOrReservedIp(ip) {
@@ -155,8 +205,9 @@ async function validateProviderUrl(rawUrl) {
 }
 
 export async function handleStatelessSmmProxy(body, authHeader) {
+  let caller;
   try {
-    await verifyFirebaseIdToken(authHeader);
+    caller = await verifyFirebaseIdToken(authHeader);
   } catch (err) {
     return {
       status: 401,
@@ -168,9 +219,48 @@ export async function handleStatelessSmmProxy(body, authHeader) {
     return { status: 400, data: { error: 'Invalid request body.' } };
   }
 
-  const rawUrl = String(body.url || body.apiUrl || '').trim();
-  const apiKey = String(body.key || body.apiKey || '').trim();
   const action = String(body.action || '').trim().toLowerCase();
+  const allowedActions = new Set(['balance', 'services', 'add', 'status', 'refill', 'cancel']);
+  if (!allowedActions.has(action)) {
+    return { status: 400, data: { error: `Unsupported action: ${action}` } };
+  }
+
+  const adminOnlyActions = new Set(['balance', 'services', 'cancel']);
+  const suppliedUrl = String(body.url || body.apiUrl || '').trim();
+  const suppliedKey = String(body.key || body.apiKey || '').trim();
+
+  // Verify Admin role when invoking admin-only actions or passing explicit credentials
+  const isAdmin =
+    adminOnlyActions.has(action) || Boolean(suppliedUrl && suppliedKey)
+      ? await checkIsAdmin(caller.uid, caller.token)
+      : false;
+
+  if (adminOnlyActions.has(action) && !isAdmin) {
+    return { status: 403, data: { error: 'Administrator privileges required for this action.' } };
+  }
+
+  let rawUrl = '';
+  let apiKey = '';
+
+  if (isAdmin && suppliedUrl && suppliedKey) {
+    rawUrl = suppliedUrl;
+    apiKey = suppliedKey;
+    providerCache = { apiUrl: rawUrl, apiKey, expiresAt: Date.now() + 60_000 };
+  } else {
+    const stored = await fetchProviderFromFirestore(caller.token);
+    if (stored.rulesDenied) {
+      return {
+        status: 503,
+        data: {
+          error:
+            'Publish the latest firebase/firestore.rules in Firebase Console so orders can sync live status automatically.',
+          code: 'PROVIDER_RULES_NEED_UPDATE',
+        },
+      };
+    }
+    rawUrl = stored.apiUrl;
+    apiKey = stored.apiKey;
+  }
 
   if (!rawUrl || !apiKey) {
     return {
@@ -190,11 +280,6 @@ export async function handleStatelessSmmProxy(body, authHeader) {
       status: 400,
       data: { error: err instanceof Error ? err.message : 'Invalid provider URL.' },
     };
-  }
-
-  const allowedActions = new Set(['balance', 'services', 'add', 'status', 'refill', 'cancel']);
-  if (!allowedActions.has(action)) {
-    return { status: 400, data: { error: `Unsupported action: ${action}` } };
   }
 
   const form = new URLSearchParams();

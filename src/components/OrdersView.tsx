@@ -1,10 +1,15 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { doc, updateDoc } from 'firebase/firestore';
 import { RefreshCw, Search, RotateCcw, ClipboardList, ExternalLink } from 'lucide-react';
 import type { OrderRecord } from '../types/smm';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { db } from '../lib/firebase';
 import { smmApiClient } from '../lib/apiClient';
 import { formatTimestamp, formatUsd, getStatusStyle, PLATFORM_MAP } from '../lib/platforms';
+import {
+  isFinalOrderStatus,
+  retryWaitingOrderDispatch,
+  runOrderAutoSyncCycle,
+} from '../lib/orderAutoSync';
 
 interface OrdersViewProps {
   orders: OrderRecord[];
@@ -17,7 +22,24 @@ export function OrdersView({ orders, onToast }: OrdersViewProps) {
   const [statusFilter, setStatusFilter] = useState('all');
   const [search, setSearch] = useState('');
   const [refreshingId, setRefreshingId] = useState<string | null>(null);
+  const [syncingAll, setSyncingAll] = useState(false);
   const [refillingId, setRefillingId] = useState<string | null>(null);
+
+  const initialMountSyncRef = useRef(false);
+
+  // Immediately mirror live provider statuses & retry waiting orders when customer opens My Orders
+  useEffect(() => {
+    if (initialMountSyncRef.current || orders.length === 0) return;
+    const hasActive = orders.some((o) => !isFinalOrderStatus(o.status));
+    if (!hasActive) return;
+
+    initialMountSyncRef.current = true;
+    void runOrderAutoSyncCycle({
+      orders,
+      isAdmin: false,
+      maxBatch: 20,
+    }).catch(() => {});
+  }, [orders]);
 
   const filteredOrders = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -35,33 +57,93 @@ export function OrdersView({ orders, onToast }: OrdersViewProps) {
     });
   }, [orders, statusFilter, search]);
 
-  const handleRefreshStatus = async (order: OrderRecord) => {
-    if (!order.providerOrderId) {
-      onToast(
-        'info',
-        'Order is Pending',
-        'Your order is in the processing queue and will start automatically.'
-      );
+  const handleSyncAll = async () => {
+    if (syncingAll) return;
+    const activeCount = orders.filter((o) => !isFinalOrderStatus(o.status)).length;
+    if (activeCount === 0) {
+      onToast('info', 'All orders are up to date', 'No pending or in-progress orders to refresh.');
       return;
     }
 
+    setSyncingAll(true);
+    try {
+      const res = await runOrderAutoSyncCycle({
+        orders,
+        isAdmin: false,
+        maxBatch: 25,
+      });
+
+      if (res.dispatched > 0 || res.statusUpdated > 0) {
+        onToast(
+          'success',
+          'Orders synced with live server',
+          `${res.statusUpdated} status update${res.statusUpdated === 1 ? '' : 's'}${
+            res.dispatched > 0 ? ` · ${res.dispatched} pending order${res.dispatched === 1 ? '' : 's'} started` : ''
+          }.`
+        );
+      } else {
+        onToast(
+          'info',
+          'Orders checked',
+          res.stillPending > 0
+            ? `${res.stillPending} order${res.stillPending === 1 ? ' is' : 's are'} still Pending in the queue.`
+            : 'All active orders are currently up to date.'
+        );
+      }
+    } catch (err) {
+      onToast(
+        'error',
+        'Could not sync orders',
+        err instanceof Error ? err.message : 'Unable to check live order statuses right now.'
+      );
+    } finally {
+      setSyncingAll(false);
+    }
+  };
+
+  const handleRefreshStatus = async (order: OrderRecord) => {
     setRefreshingId(order.orderId);
     try {
-      const res = await smmApiClient.checkOrderStatus(order.providerOrderId);
-      const nextStatus = res.status || order.status;
-      const nextStart = res.start_count !== undefined ? String(res.start_count) : order.startCount;
-      const nextRemains = res.remains !== undefined ? String(res.remains) : order.remains;
-
-      try {
-        await updateDoc(doc(db, 'orders', order.orderId), {
-          status: nextStatus,
-          startCount: nextStart,
-          remains: nextRemains,
-          updatedAt: Date.now(),
-        });
-      } catch (dbErr) {
-        handleFirestoreError(dbErr, OperationType.UPDATE, `orders/${order.orderId}`);
+      // Order is still queued (Pending while waiting for provider processing) -> quietly retry dispatch
+      if (!order.providerOrderId) {
+        if (isFinalOrderStatus(order.status)) {
+          onToast('info', `Order is ${order.status}`);
+          return;
+        }
+        const retry = await retryWaitingOrderDispatch(order);
+        if (retry.dispatched && retry.providerOrderId) {
+          onToast(
+            'success',
+            `Order #${retry.providerOrderId} started`,
+            'Your order has been accepted and is now processing.'
+          );
+        } else {
+          // Never show internal provider balance error to customer—keep cleanly Pending!
+          onToast(
+            'info',
+            'Order is Pending',
+            'Your order is in the processing queue and will start automatically.'
+          );
+        }
+        return;
       }
+
+      // Order already dispatched -> fetch live status from provider API
+      const res = await smmApiClient.checkOrderStatus(order.providerOrderId);
+      const nextStatus = (res.status || order.status).trim();
+      const nextStart =
+        res.start_count !== undefined && res.start_count !== null
+          ? String(res.start_count)
+          : order.startCount;
+      const nextRemains =
+        res.remains !== undefined && res.remains !== null ? String(res.remains) : order.remains;
+
+      await updateDoc(doc(db, 'orders', order.orderId), {
+        status: nextStatus,
+        startCount: nextStart,
+        remains: nextRemains,
+        updatedAt: Date.now(),
+      });
 
       onToast(
         'success',
@@ -69,11 +151,20 @@ export function OrdersView({ orders, onToast }: OrdersViewProps) {
         `Current status: ${nextStatus} · Remains: ${nextRemains}`
       );
     } catch (err) {
-      onToast(
-        'error',
-        'Status refresh failed',
-        err instanceof Error ? err.message : 'Unable to reach provider API.'
-      );
+      const errCode = (err as { code?: string })?.code;
+      if (errCode === 'PROVIDER_RULES_NEED_UPDATE') {
+        onToast(
+          'warning',
+          'Live sync setup required',
+          'Please publish the latest firebase/firestore.rules in Firebase Console to enable live status sync.'
+        );
+      } else {
+        onToast(
+          'error',
+          'Status refresh failed',
+          err instanceof Error ? err.message : 'Unable to reach provider API.'
+        );
+      }
     } finally {
       setRefreshingId(null);
     }
@@ -101,22 +192,34 @@ export function OrdersView({ orders, onToast }: OrdersViewProps) {
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <p className="text-xs text-slate-400">
-            {orders.length.toLocaleString()} total orders · Real-time provider sync
+            {orders.length.toLocaleString()} total orders · Real-time provider sync every 30s
           </p>
           <h1 className="font-display text-2xl sm:text-3xl font-bold text-white tracking-tight mt-1">
             My Orders
           </h1>
         </div>
 
-        <div className="relative w-full sm:w-80">
-          <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search order ID, link, or service..."
-            className="w-full rounded-xl bg-slate-900/90 border border-slate-800 pl-10 pr-4 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500 transition-colors"
-          />
+        <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
+          <button
+            type="button"
+            onClick={handleSyncAll}
+            disabled={syncingAll}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-xs font-semibold text-white transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${syncingAll ? 'animate-spin' : ''}`} />
+            {syncingAll ? 'Syncing...' : 'Sync All'}
+          </button>
+
+          <div className="relative flex-1 sm:w-72">
+            <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search order ID, link, or service..."
+              className="w-full rounded-xl bg-slate-900/90 border border-slate-800 pl-10 pr-4 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500 transition-colors"
+            />
+          </div>
         </div>
       </div>
 
