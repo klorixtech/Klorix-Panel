@@ -29,7 +29,10 @@ import {
   formatUsd,
   formatUsdCompact,
   PLATFORM_MAP,
+  resolveServicePlatform,
+  sortServicesPopularFirst,
 } from '../lib/platforms';
+import { isPermanentProviderRejection } from '../lib/orderAutoSync';
 import { PlatformGrid } from './PlatformGrid';
 import { PlatformIcon } from './PlatformIcon';
 
@@ -65,7 +68,15 @@ export function NewOrderView({
   onNavigate,
   onToast,
 }: NewOrderViewProps) {
-  const enabledServices = useMemo(() => services.filter((s) => s.enabled), [services]);
+  const enabledServices = useMemo(
+    () =>
+      sortServicesPopularFirst(
+        services
+          .filter((s) => s.enabled)
+          .map((s) => ({ ...s, platform: resolveServicePlatform(s) }))
+      ),
+    [services]
+  );
 
   const [orderMode, setOrderMode] = useState<'single' | 'mass'>('single');
   const [selectedPlatform, setSelectedPlatform] = useState<PlatformKey | 'all'>(initialPlatform);
@@ -255,6 +266,8 @@ export function NewOrderView({
 
     let providerOrderId = '';
     let initialStatus = 'Pending';
+    let needsDispatch = false;
+    let providerError = '';
 
     try {
       const res = await smmApiClient.placeOrder({
@@ -264,15 +277,23 @@ export function NewOrderView({
       });
       if (res && res.order !== undefined && res.order !== null) {
         providerOrderId = String(res.order);
+        initialStatus = 'Pending';
+      } else {
+        // Queue cleanly as Pending so auto-retry dispatches it
+        needsDispatch = true;
       }
     } catch (apiErr: unknown) {
-      const code = (apiErr as { code?: string })?.code;
-      if (code === 'PROVIDER_NOT_CONFIGURED') {
-        providerOrderId = '';
-        initialStatus = 'Queued';
-      } else {
+      const rawMsg = apiErr instanceof Error ? apiErr.message : 'Provider temporarily unavailable';
+      if (isPermanentProviderRejection(rawMsg)) {
+        // Permanent input issue (e.g. invalid/private link) -> inform client before charging
         throw apiErr;
       }
+      // Insufficient provider funds / temporary provider error -> accept order cleanly as Pending!
+      // Admin auto-retry engine will automatically submit it once provider balance is topped up.
+      providerOrderId = '';
+      initialStatus = 'Pending';
+      needsDispatch = true;
+      providerError = rawMsg.slice(0, 240);
     }
 
     const now = Date.now();
@@ -319,6 +340,9 @@ export function NewOrderView({
           startCount: '0',
           remains: String(qty),
           source: 'web',
+          needsDispatch,
+          providerError,
+          retryCount: 0,
           createdAt: now,
           updatedAt: now,
         };
@@ -373,7 +397,7 @@ export function NewOrderView({
       setLink('');
       onToast(
         'success',
-        providerOrderId ? `Order #${providerOrderId} placed` : 'Order submitted to queue',
+        providerOrderId ? `Order #${providerOrderId} placed` : 'Order received (Pending)',
         `Charged ${formatUsd(totalChargeUsd, 4)} for ${numericQty.toLocaleString()} units.`
       );
       onNavigate('orders');
@@ -442,9 +466,18 @@ export function NewOrderView({
       {/* Top 4-Column Full-Width Account Stat Strip (2x2 on Mobile, 4-col on Desktop) */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
         <div className="glass-surface rounded-2xl p-3 sm:p-4 flex items-center gap-2.5 sm:gap-3.5">
-          <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-indigo-500/15 border border-indigo-500/25 flex items-center justify-center shrink-0">
-            <User className="w-4 h-4 sm:w-5 sm:h-5 text-indigo-400" />
-          </div>
+          {profile.photoURL ? (
+            <img
+              src={profile.photoURL}
+              alt={profile.displayName || 'Profile'}
+              referrerPolicy="no-referrer"
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl object-cover shrink-0 ring-1 ring-indigo-500/40"
+            />
+          ) : (
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-indigo-500/15 border border-indigo-500/25 flex items-center justify-center shrink-0">
+              <User className="w-4 h-4 sm:w-5 sm:h-5 text-indigo-400" />
+            </div>
+          )}
           <div className="min-w-0">
             <p className="text-xs sm:text-sm font-bold text-white truncate">
               {profile.displayName || profile.email.split('@')[0]}
@@ -638,7 +671,7 @@ export function NewOrderView({
                               value={svc.serviceId}
                               className="bg-slate-950 text-slate-100"
                             >
-                              #{svc.providerServiceId} — {svc.name} — {formatUsd(rate, 4)} per 1000
+                              #{svc.providerServiceId} - {svc.name} - {formatUsd(rate, 4)} per 1000
                             </option>
                           );
                         })

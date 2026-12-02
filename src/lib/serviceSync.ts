@@ -1,7 +1,12 @@
 import { collection, doc, getDocs, setDoc, writeBatch } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from './firebase';
 import { smmApiClient } from './apiClient';
-import { detectPlatform, emptyPlatformCounts, PLATFORMS, sanitizeFirestoreId } from './platforms';
+import {
+  detectPlatform,
+  emptyPlatformCounts,
+  sanitizeFirestoreId,
+  sortServicesPopularFirst,
+} from './platforms';
 import type {
   PlatformKey,
   RawProviderService,
@@ -9,8 +14,6 @@ import type {
   SyncLog,
   SyncProgress,
 } from '../types/smm';
-
-const PLATFORM_ORDER: PlatformKey[] = PLATFORMS.map((p) => p.key);
 
 function toBool(val: unknown): boolean {
   if (typeof val === 'boolean') return val;
@@ -180,11 +183,12 @@ export async function syncProviderServices(options: SyncOptions): Promise<SyncRe
     handleFirestoreError(err, OperationType.LIST, 'services');
   }
 
-  // 3. Normalize, classify by platform, and sort cleanly in serial platform order
+  // 3. Normalize, strictly classify by platform, and sort popular-first
   const now = Date.now();
-  const normalized: SmmService[] = [];
+  const rawNormalized: SmmService[] = [];
 
-  for (const raw of rawList as RawProviderService[]) {
+  for (let idx = 0; idx < (rawList as RawProviderService[]).length; idx++) {
+    const raw = (rawList as RawProviderService[])[idx];
     const providerServiceId = String(raw.service ?? '').trim();
     if (!providerServiceId) continue;
 
@@ -202,7 +206,7 @@ export async function syncProviderServices(options: SyncOptions): Promise<SyncRe
     const docId = sanitizeFirestoreId(`svc_${providerServiceId}`);
     const prev = existingMap.get(docId);
 
-    normalized.push({
+    rawNormalized.push({
       serviceId: docId,
       providerServiceId,
       name,
@@ -217,18 +221,13 @@ export async function syncProviderServices(options: SyncOptions): Promise<SyncRe
       dripfeed: toBool(raw.dripfeed),
       enabled: prev ? prev.enabled : true,
       sortOrder: 0,
+      providerIndex: idx + 1,
       updatedAt: now,
     });
   }
 
-  // Sort serially: Platform section -> Category -> Numeric Provider Service ID
-  normalized.sort((a, b) => {
-    const pDiff = PLATFORM_ORDER.indexOf(a.platform) - PLATFORM_ORDER.indexOf(b.platform);
-    if (pDiff !== 0) return pDiff;
-    const cDiff = a.category.localeCompare(b.category);
-    if (cDiff !== 0) return cDiff;
-    return Number(a.providerServiceId) - Number(b.providerServiceId);
-  });
+  // Sort Popular-First per Platform -> Category -> Affordable/Popular services first
+  const normalized = sortServicesPopularFirst(rawNormalized);
 
   normalized.forEach((svc, idx) => {
     svc.sortOrder = idx + 1;

@@ -1,9 +1,8 @@
-import 'dotenv/config';
 import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer as createViteServer } from 'vite';
-import { handleSmmProxy, type SmmProxyRequestBody } from './api/smm.ts';
+import { handleStatelessSmmProxy } from './api/smm-proxy.js';
 import { handleResellerApiV2 } from './api/v2.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -11,7 +10,7 @@ const __dirname = path.dirname(__filename);
 
 async function startServer() {
   const app = express();
-  const PORT = Number(process.env.PORT || 3000);
+  const PORT = 3000;
 
   app.use(express.json({ limit: '2mb' }));
   app.use(express.urlencoded({ extended: false, limit: '2mb' }));
@@ -20,10 +19,9 @@ async function startServer() {
     res.json({ ok: true, service: 'klorix-panel' });
   });
 
-  app.post('/api/smm', async (req, res) => {
+  app.post('/api/smm-proxy', async (req, res) => {
     try {
-      const body = req.body as SmmProxyRequestBody;
-      const result = await handleSmmProxy(body, req.headers.authorization);
+      const result = await handleStatelessSmmProxy(req.body, req.headers.authorization);
       res.status(result.status).json(result.data);
     } catch (err) {
       res.status(400).json({
@@ -50,7 +48,8 @@ async function startServer() {
     }
   });
 
-  if (process.env.NODE_ENV !== 'production') {
+  const isProd = process.argv.includes('--prod');
+  if (!isProd) {
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',

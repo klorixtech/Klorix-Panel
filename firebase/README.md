@@ -39,12 +39,9 @@
 
 ---
 
-## ৪. Reseller API (`/api/v2`) চালু করার জন্য Vercel Environment Variables
+## ৪. Vercel-এ ডিপ্লয়মেন্ট (কোনো Environment Variable লাগবে না!)
 
-অন্য কোনো ওয়েবসাইট বা রিসেলার যদি আপনার Klorix Panel থেকে API নিয়ে সার্ভিস ও অর্ডার কানেক্ট করতে চায়, তাহলে:
-1. Firebase Console → **Project Settings → Service accounts → Generate new private key** থেকে JSON ফাইল ডাউনলোড করুন।
-2. Vercel → **Settings → Environment Variables**-এ নিচের ভেরিয়েবলগুলো যোগ করে Redeploy করুন:
-   - `SMM_API_URL` = `https://my.smmgen.com/api/v2`
-   - `SMM_API_KEY` = আপনার SMMGen API Key
-   - `FIREBASE_CLIENT_EMAIL` = ডাউনলোড করা JSON-এর `client_email`
-   - `FIREBASE_PRIVATE_KEY` = ডাউনলোড করা JSON-এর `private_key`
+- এই প্রজেক্টে কোনো `.env` ফাইল বা Vercel Environment Variable সেট করার দরকার নেই।
+- `klorix-panel`-এর Firebase কনফিগ সরাসরি ফ্রন্টএন্ডে যুক্ত করা আছে।
+- আপনার SMM Provider API URL (`https://my.smmgen.com/api/v2`) এবং API Key সরাসরি **Admin → Provider & Sync** পেজ থেকে সেভ ও আপডেট করতে পারবেন (Firestore-এর `settings/provider`-এ সুরক্ষিতভাবে সংরক্ষিত থাকে এবং `/api/smm-proxy` দিয়ে কাজ করে)।
+

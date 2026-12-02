@@ -1,10 +1,15 @@
 import { useMemo, useState } from 'react';
-import { doc, runTransaction, updateDoc } from 'firebase/firestore';
-import { RefreshCw, Send, RotateCcw, Search, PackageCheck, Loader2 } from 'lucide-react';
+import { doc, updateDoc } from 'firebase/firestore';
+import { RefreshCw, Send, RotateCcw, Search, PackageCheck, Loader2, Clock } from 'lucide-react';
 import type { OrderRecord, ProviderSettings } from '../../types/smm';
 import { db, handleFirestoreError, OperationType } from '../../lib/firebase';
 import { smmApiClient } from '../../lib/apiClient';
 import { formatTimestamp, formatUsd, getStatusStyle } from '../../lib/platforms';
+import {
+  cancelAndRefundOrderAtomic,
+  isCanceledStatus,
+  runOrderAutoSyncCycle,
+} from '../../lib/orderAutoSync';
 
 interface AdminOrdersViewProps {
   orders: OrderRecord[];
@@ -12,12 +17,24 @@ interface AdminOrdersViewProps {
   onToast: (type: 'success' | 'error' | 'info' | 'warning', title: string, message?: string) => void;
 }
 
-const STATUS_TABS = ['all', 'Queued', 'Pending', 'In progress', 'Completed', 'Canceled'];
+const STATUS_TABS = ['all', 'Pending', 'Processing', 'In progress', 'Completed', 'Partial', 'Canceled'];
 
 export function AdminOrdersView({ orders, provider, onToast }: AdminOrdersViewProps) {
   const [filter, setFilter] = useState('all');
   const [search, setSearch] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [syncingAll, setSyncingAll] = useState(false);
+
+  const awaitingDispatchCount = useMemo(
+    () =>
+      orders.filter(
+        (o) =>
+          !o.providerOrderId &&
+          !isCanceledStatus(o.status) &&
+          o.status.toLowerCase() !== 'completed'
+      ).length,
+    [orders]
+  );
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -53,6 +70,8 @@ export function AdminOrdersView({ orders, provider, onToast }: AdminOrdersViewPr
       await updateDoc(doc(db, 'orders', order.orderId), {
         providerOrderId,
         status: 'Pending',
+        needsDispatch: false,
+        providerError: '',
         updatedAt: Date.now(),
       });
 
@@ -77,13 +96,23 @@ export function AdminOrdersView({ orders, provider, onToast }: AdminOrdersViewPr
         provider.apiUrl || undefined,
         provider.apiKey || undefined
       );
-      await updateDoc(doc(db, 'orders', order.orderId), {
-        status: res.status || order.status,
-        startCount: res.start_count !== undefined ? String(res.start_count) : order.startCount,
-        remains: res.remains !== undefined ? String(res.remains) : order.remains,
-        updatedAt: Date.now(),
-      });
-      onToast('success', `Order #${order.providerOrderId} synced`, `Status: ${res.status || order.status}`);
+      const nextStatus = res.status || order.status;
+      if (isCanceledStatus(nextStatus) && !isCanceledStatus(order.status)) {
+        await cancelAndRefundOrderAtomic(order.orderId, order.userId, 'Canceled by provider');
+        onToast(
+          'warning',
+          `Order #${order.providerOrderId} canceled by provider`,
+          `Automatically refunded ${formatUsd(order.chargeUsd, 4)} USD to ${order.userEmail}.`
+        );
+      } else {
+        await updateDoc(doc(db, 'orders', order.orderId), {
+          status: nextStatus,
+          startCount: res.start_count !== undefined ? String(res.start_count) : order.startCount,
+          remains: res.remains !== undefined ? String(res.remains) : order.remains,
+          updatedAt: Date.now(),
+        });
+        onToast('success', `Order #${order.providerOrderId} synced`, `Status: ${nextStatus}`);
+      }
     } catch (err) {
       onToast(
         'error',
@@ -95,36 +124,39 @@ export function AdminOrdersView({ orders, provider, onToast }: AdminOrdersViewPr
     }
   };
 
-  const handleCancelAndRefund = async (order: OrderRecord) => {
-    if (order.status.toLowerCase() === 'canceled') return;
-    setBusyId(order.orderId);
-    const orderRef = doc(db, 'orders', order.orderId);
-    const userRef = doc(db, 'users', order.userId);
-    const now = Date.now();
-
+  const handleRetryAndSyncAll = async () => {
+    if (syncingAll) return;
+    setSyncingAll(true);
     try {
-      await runTransaction(db, async (tx) => {
-        const [oSnap, uSnap] = await Promise.all([tx.get(orderRef), tx.get(userRef)]);
-        if (!oSnap.exists()) throw new Error('Order no longer exists.');
-        const current = oSnap.data() as OrderRecord;
-        if (current.status.toLowerCase() === 'canceled') {
-          throw new Error('Order is already canceled.');
-        }
-
-        if (uSnap.exists()) {
-          const curBal = Number(uSnap.data().balanceUsd) || 0;
-          tx.update(userRef, {
-            balanceUsd: Number((curBal + current.chargeUsd).toFixed(6)),
-            updatedAt: new Date(now).toISOString(),
-          });
-        }
-
-        tx.update(orderRef, {
-          status: 'Canceled',
-          updatedAt: now,
-        });
+      const res = await runOrderAutoSyncCycle({
+        orders,
+        isAdmin: true,
+        provider,
+        maxBatch: 30,
       });
+      onToast(
+        'success',
+        'Orders retried & synced',
+        `Dispatched: ${res.dispatched} · Status updated: ${res.statusUpdated} · Still awaiting funds: ${res.stillPending}${
+          res.canceledRefunded > 0 ? ` · Auto-refunded: ${res.canceledRefunded}` : ''
+        }`
+      );
+    } catch (err) {
+      onToast(
+        'error',
+        'Auto-sync error',
+        err instanceof Error ? err.message : 'Could not complete order sync cycle.'
+      );
+    } finally {
+      setSyncingAll(false);
+    }
+  };
 
+  const handleCancelAndRefund = async (order: OrderRecord) => {
+    if (isCanceledStatus(order.status)) return;
+    setBusyId(order.orderId);
+    try {
+      await cancelAndRefundOrderAtomic(order.orderId, order.userId, 'Canceled by admin');
       onToast(
         'success',
         'Order canceled & refunded',
@@ -139,25 +171,41 @@ export function AdminOrdersView({ orders, provider, onToast }: AdminOrdersViewPr
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
         <div>
           <p className="text-xs text-slate-400">
-            {orders.length.toLocaleString()} total customer orders · Live cost & profit tracking
+            {orders.length.toLocaleString()} total orders · Auto-retries pending orders every 45s
           </p>
           <h1 className="font-display text-2xl sm:text-3xl font-bold text-white tracking-tight mt-1">
             Manage All Orders
           </h1>
         </div>
 
-        <div className="relative w-full sm:w-80">
-          <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search user email, link, or order ID..."
-            className="w-full rounded-xl bg-slate-900/90 border border-slate-800 pl-10 pr-4 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500"
-          />
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={handleRetryAndSyncAll}
+            disabled={syncingAll}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-xs font-semibold text-white cursor-pointer whitespace-nowrap"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${syncingAll ? 'animate-spin' : ''}`} />
+            {syncingAll
+              ? 'Retrying & Syncing...'
+              : awaitingDispatchCount > 0
+                ? `Retry ${awaitingDispatchCount} Pending & Sync`
+                : 'Sync Live Statuses'}
+          </button>
+
+          <div className="relative w-full sm:w-72">
+            <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search user email, link, or order ID..."
+              className="w-full rounded-xl bg-slate-900/90 border border-slate-800 pl-10 pr-4 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500"
+            />
+          </div>
         </div>
       </div>
 
@@ -233,6 +281,15 @@ export function AdminOrdersView({ orders, provider, onToast }: AdminOrdersViewPr
                         <div className="text-[11px] text-slate-500 font-mono">
                           Rem: {ord.remains || '0'}
                         </div>
+                        {!ord.providerOrderId && !isCanceledStatus(ord.status) && (
+                          <div
+                            title={ord.providerError || 'Waiting for provider balance - auto-retrying'}
+                            className="inline-flex items-center gap-1 text-[10px] text-amber-400 mt-0.5 max-w-[160px] truncate"
+                          >
+                            <Clock className="w-3 h-3 shrink-0" />
+                            Auto-retry{ord.retryCount ? ` #${ord.retryCount}` : ''}
+                          </div>
+                        )}
                       </td>
                       <td className="py-3.5 px-6 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1.5">

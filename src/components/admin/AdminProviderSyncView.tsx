@@ -513,11 +513,7 @@ export function AdminProviderSyncView({
                 type={showKey ? 'text' : 'password'}
                 value={apiKey}
                 onChange={(e) => setApiKey(e.target.value)}
-                placeholder={
-                  serverEnvStatus?.hasServerEnv
-                    ? 'Using SMM_API_KEY from server environment (or override here)'
-                    : 'Paste your SMMGen / PerfectPanel v2 API key'
-                }
+                placeholder="Paste your SMMGen / PerfectPanel v2 API key"
                 className="w-full rounded-xl bg-slate-950/70 border border-slate-800 pl-3.5 pr-11 py-2.5 text-sm font-mono text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500"
               />
               <button
@@ -632,16 +628,14 @@ export function AdminProviderSyncView({
               <dt className="text-slate-400">Provider Source</dt>
               <dd
                 className={
-                  serverEnvStatus?.hasServerEnv || serverEnvStatus?.hasRuntimeKey || Boolean(provider.apiKey)
+                  serverEnvStatus?.hasRuntimeKey || Boolean(provider.apiKey)
                     ? 'text-emerald-400 font-medium'
                     : 'text-amber-400'
                 }
               >
-                {serverEnvStatus?.hasServerEnv
-                  ? 'Server Env + Admin Panel'
-                  : serverEnvStatus?.hasRuntimeKey || provider.apiKey
-                    ? 'Connected via Admin Panel'
-                    : 'Awaiting API Key'}
+                {serverEnvStatus?.hasRuntimeKey || provider.apiKey
+                  ? 'Connected via Admin Panel (Firestore)'
+                  : 'Awaiting API Key'}
               </dd>
             </div>
             <div className="py-2.5 flex items-center justify-between gap-4">
@@ -673,10 +667,9 @@ export function AdminProviderSyncView({
           </dl>
 
           <p className="text-xs text-slate-400 leading-relaxed">
-            When you deploy to Vercel, add <span className="font-mono text-slate-200">SMM_API_URL</span>{' '}
-            and <span className="font-mono text-slate-200">SMM_API_KEY</span> under Project Settings
-            → Environment Variables so customer orders dispatch instantaneously without exposing your
-            API key to browsers.
+            Zero environment variables required. Your SMM Provider URL and API Key are saved safely
+            in Firestore (<span className="font-mono text-slate-200">settings/provider</span>, Admin-only)
+            and forwarded cleanly through the stateless <span className="font-mono text-slate-200">/api/smm-proxy</span> route.
           </p>
         </div>
       </div>

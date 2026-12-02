@@ -1,19 +1,10 @@
 import { auth } from './firebase';
 import type { RawProviderService } from '../types/smm';
 
-interface SmmRequestPayload {
-  action:
-    | 'config-status'
-    | 'register-runtime'
-    | 'balance'
-    | 'services'
-    | 'add'
-    | 'status'
-    | 'multi-status'
-    | 'refill'
-    | 'cancel';
-  apiUrl?: string;
-  apiKey?: string;
+interface ProxyPayload {
+  action: 'balance' | 'services' | 'add' | 'status' | 'refill' | 'cancel';
+  url?: string;
+  key?: string;
   service?: string | number;
   link?: string;
   quantity?: number;
@@ -21,20 +12,44 @@ interface SmmRequestPayload {
   orders?: string;
 }
 
-async function callSmmApi<T>(payload: SmmRequestPayload): Promise<T> {
+// Active provider credentials loaded from Firestore (settings/provider) for Admin sessions
+let activeProviderUrl = '';
+let activeProviderKey = '';
+
+export function setActiveProviderConfig(apiUrl: string, apiKey: string): void {
+  activeProviderUrl = (apiUrl || '').trim();
+  activeProviderKey = (apiKey || '').trim();
+}
+
+async function callSmmProxy<T>(payload: ProxyPayload): Promise<T> {
   const user = auth.currentUser;
   if (!user) {
     throw new Error('You must be signed in to communicate with the provider proxy.');
   }
 
+  const url = (payload.url || activeProviderUrl).trim();
+  const key = (payload.key || activeProviderKey).trim();
+
+  if (!url || !key) {
+    const err = new Error(
+      'SMM Provider API credentials are not loaded for this session.'
+    ) as Error & { code?: string };
+    err.code = 'PROVIDER_NOT_CONFIGURED';
+    throw err;
+  }
+
   const idToken = await user.getIdToken();
-  const response = await fetch('/api/smm', {
+  const response = await fetch('/api/smm-proxy', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${idToken}`,
     },
-    body: JSON.stringify(payload),
+    body: JSON.stringify({
+      ...payload,
+      url,
+      key,
+    }),
   });
 
   const data = (await response.json().catch(() => ({}))) as Record<string, unknown>;
@@ -54,32 +69,45 @@ async function callSmmApi<T>(payload: SmmRequestPayload): Promise<T> {
 }
 
 export const smmApiClient = {
-  getConfigStatus: () =>
-    callSmmApi<{
-      hasServerEnv: boolean;
-      hasRuntimeKey: boolean;
-      configuredHost: string | null;
-    }>({ action: 'config-status' }),
+  getConfigStatus: async () => {
+    let configuredHost: string | null = null;
+    if (activeProviderUrl) {
+      try {
+        configuredHost = new URL(activeProviderUrl).hostname;
+      } catch {
+        configuredHost = null;
+      }
+    }
+    return {
+      hasServerEnv: false,
+      hasRuntimeKey: Boolean(activeProviderUrl && activeProviderKey),
+      configuredHost,
+    };
+  },
 
-  registerRuntimeConfig: (apiUrl: string, apiKey: string) =>
-    callSmmApi<{ ok: boolean; host: string }>({
-      action: 'register-runtime',
-      apiUrl,
-      apiKey,
-    }),
+  registerRuntimeConfig: async (apiUrl: string, apiKey: string) => {
+    setActiveProviderConfig(apiUrl, apiKey);
+    let host = '';
+    try {
+      host = new URL(apiUrl).hostname;
+    } catch {
+      host = apiUrl;
+    }
+    return { ok: true, host };
+  },
 
   fetchBalance: (apiUrl?: string, apiKey?: string) =>
-    callSmmApi<{ balance: string; currency: string }>({
+    callSmmProxy<{ balance: string; currency: string }>({
       action: 'balance',
-      apiUrl,
-      apiKey,
+      url: apiUrl,
+      key: apiKey,
     }),
 
   fetchServices: (apiUrl?: string, apiKey?: string) =>
-    callSmmApi<RawProviderService[]>({
+    callSmmProxy<RawProviderService[]>({
       action: 'services',
-      apiUrl,
-      apiKey,
+      url: apiUrl,
+      key: apiKey,
     }),
 
   placeOrder: (params: {
@@ -89,17 +117,17 @@ export const smmApiClient = {
     apiUrl?: string;
     apiKey?: string;
   }) =>
-    callSmmApi<{ order: string | number }>({
+    callSmmProxy<{ order: string | number }>({
       action: 'add',
       service: params.service,
       link: params.link,
       quantity: params.quantity,
-      apiUrl: params.apiUrl,
-      apiKey: params.apiKey,
+      url: params.apiUrl,
+      key: params.apiKey,
     }),
 
   checkOrderStatus: (order: string, apiUrl?: string, apiKey?: string) =>
-    callSmmApi<{
+    callSmmProxy<{
       charge?: string;
       start_count?: string;
       status?: string;
@@ -108,15 +136,15 @@ export const smmApiClient = {
     }>({
       action: 'status',
       order,
-      apiUrl,
-      apiKey,
+      url: apiUrl,
+      key: apiKey,
     }),
 
   requestRefill: (order: string, apiUrl?: string, apiKey?: string) =>
-    callSmmApi<{ refill?: string | number; status?: string }>({
+    callSmmProxy<{ refill?: string | number; status?: string }>({
       action: 'refill',
       order,
-      apiUrl,
-      apiKey,
+      url: apiUrl,
+      key: apiKey,
     }),
 };

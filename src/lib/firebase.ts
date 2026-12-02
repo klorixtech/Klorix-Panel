@@ -7,19 +7,19 @@ import {
   getDocFromServer,
   getFirestore,
   runTransaction,
+  updateDoc,
 } from 'firebase/firestore';
 import type { PricingSettings, UserProfile } from '../types/smm';
 
-// Exact Firebase configuration provided for Klorix Panel (klorix-panel),
-// with optional VITE_FIREBASE_* environment overrides for multi-environment Vercel deploys.
+// Direct Firebase Web Config for Klorix Panel (klorix-panel) — Zero environment variables required.
 const firebaseConfig = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || 'AIzaSyDvPdB2zzJdqFpepO6KslEQorrkX1Oz_V8',
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || 'klorix-panel.firebaseapp.com',
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || 'klorix-panel',
-  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || 'klorix-panel.firebasestorage.app',
-  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || '534871303811',
-  appId: import.meta.env.VITE_FIREBASE_APP_ID || '1:534871303811:web:3617167b41c72687119db6',
-  measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID || 'G-PPC64THQB1',
+  apiKey: 'AIzaSyDvPdB2zzJdqFpepO6KslEQorrkX1Oz_V8',
+  authDomain: 'klorix-panel.firebaseapp.com',
+  projectId: 'klorix-panel',
+  storageBucket: 'klorix-panel.firebasestorage.app',
+  messagingSenderId: '534871303811',
+  appId: '1:534871303811:web:3617167b41c72687119db6',
+  measurementId: 'G-PPC64THQB1',
 };
 
 export const app = initializeApp(firebaseConfig);
@@ -120,7 +120,6 @@ export async function testFirestoreConnection(): Promise<{ ok: boolean; offline:
       console.error('Firestore client is offline. Verify Firebase project configuration.');
       return { ok: false, offline: true };
     }
-    // Permission errors on unauthenticated read are expected before login
     return { ok: true, offline: false };
   }
 }
@@ -128,7 +127,7 @@ export async function testFirestoreConnection(): Promise<{ ok: boolean; offline:
 /**
  * Ensures the signed-in user has a Firestore profile.
  * Atomically promotes the VERY FIRST registered user in the system to 'admin'
- * and initializes default pricing settings (135 BDT/USD, 5% profit margin).
+ * and automatically syncs Gmail/Google profile photoURL.
  */
 export async function ensureUserProfile(
   firebaseUser: User,
@@ -142,6 +141,17 @@ export async function ensureUserProfile(
   const existingSnap = await getDoc(userRef);
   if (existingSnap.exists()) {
     const existing = existingSnap.data() as UserProfile;
+    const authPhoto = (firebaseUser.photoURL || '').trim().slice(0, 580);
+    if (authPhoto && authPhoto.startsWith('https://') && existing.photoURL !== authPhoto) {
+      const updatedAt = new Date().toISOString();
+      updateDoc(userRef, { photoURL: authPhoto, updatedAt }).catch(() => {
+        // Non-blocking profile photo sync
+      });
+      return {
+        profile: { ...existing, photoURL: authPhoto, updatedAt },
+        isFirstAdminClaim: false,
+      };
+    }
     return { profile: existing, isFirstAdminClaim: false };
   }
 
@@ -168,7 +178,6 @@ export async function ensureUserProfile(
     let role: 'admin' | 'user' = 'user';
 
     if (!sysSnap.exists()) {
-      // Very first user ever to register/login becomes the system Admin!
       role = 'admin';
       isFirstAdminClaim = true;
 
@@ -194,10 +203,16 @@ export async function ensureUserProfile(
       role = 'admin';
     }
 
+    const photoURL =
+      firebaseUser.photoURL && firebaseUser.photoURL.startsWith('https://')
+        ? firebaseUser.photoURL.trim().slice(0, 580)
+        : '';
+
     const newProfile: UserProfile = {
       uid: firebaseUser.uid,
       email,
       displayName,
+      photoURL,
       role,
       balanceUsd: 0,
       totalSpentUsd: 0,

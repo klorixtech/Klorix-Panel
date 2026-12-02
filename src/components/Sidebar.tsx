@@ -193,9 +193,21 @@ export function Sidebar({
           </button>
         ) : (
           <div className="rounded-xl bg-[#111728] border border-slate-800/90 p-3.5 text-center space-y-2">
-            <div className="w-11 h-11 rounded-full bg-gradient-to-br from-indigo-500 to-violet-600 mx-auto flex items-center justify-center font-display font-bold text-sm text-white">
-              {initials}
-            </div>
+            {profile.photoURL ? (
+              <img
+                src={profile.photoURL}
+                alt={profile.displayName || 'Profile'}
+                referrerPolicy="no-referrer"
+                onError={(e) => {
+                  e.currentTarget.style.display = 'none';
+                }}
+                className="w-12 h-12 rounded-full object-cover mx-auto ring-2 ring-indigo-500/40"
+              />
+            ) : (
+              <div className="w-12 h-12 rounded-full bg-gradient-to-br from-indigo-500 to-violet-600 mx-auto flex items-center justify-center font-display font-bold text-sm text-white">
+                {initials}
+              </div>
+            )}
             <div>
               <span className="inline-block px-3 py-0.5 rounded-full bg-amber-400 text-slate-950 font-mono text-xs font-bold tabular-nums">
                 {formatUsdCompact(profile.balanceUsd)}

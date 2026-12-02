@@ -39,8 +39,8 @@ export function OrdersView({ orders, onToast }: OrdersViewProps) {
     if (!order.providerOrderId) {
       onToast(
         'info',
-        'Awaiting provider dispatch',
-        'This order is queued and does not have a provider order ID yet.'
+        'Order is Pending',
+        'Your order is in the processing queue and will start automatically.'
       );
       return;
     }

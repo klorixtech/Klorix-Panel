@@ -5,6 +5,8 @@ import {
   calculateSellingRate,
   formatUsd,
   PLATFORM_MAP,
+  resolveServicePlatform,
+  sortServicesPopularFirst,
 } from '../lib/platforms';
 import { PlatformGrid } from './PlatformGrid';
 import { PlatformIcon } from './PlatformIcon';
@@ -26,7 +28,15 @@ export function ServicesCatalogView({
   const [search, setSearch] = useState('');
   const [visibleLimit, setVisibleLimit] = useState(120);
 
-  const enabledServices = useMemo(() => services.filter((s) => s.enabled), [services]);
+  const enabledServices = useMemo(
+    () =>
+      sortServicesPopularFirst(
+        services
+          .filter((s) => s.enabled)
+          .map((s) => ({ ...s, platform: resolveServicePlatform(s) }))
+      ),
+    [services]
+  );
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();

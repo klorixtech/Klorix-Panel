@@ -103,10 +103,11 @@ service cloud.firestore {
           && incoming().uid == existing().uid
           && incoming().role == existing().role
           && (
-            // Profile display name update
+            // Profile display name & Gmail photoURL sync
             (
-              incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
+              incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt'])
               && incoming().displayName is string && incoming().displayName.size() <= 120
+              && (!('photoURL' in incoming()) || (incoming().photoURL is string && incoming().photoURL.size() <= 600 && (incoming().photoURL == '' || incoming().photoURL.matches('^https://.*'))))
             )
             ||
             // Reseller API key rotation (strictly 40-char lowercase hex)
@@ -196,7 +197,7 @@ service cloud.firestore {
 
     // 10. Reseller API keys (strictly owner-scoped, non-enumerable)
     match /apiKeys/{apiKey} {
-      allow get: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+      allow get: if isAdmin() || (isSignedIn() && (resource == null || resource.data.userId == request.auth.uid));
       allow list: if isAdmin();
       allow create: if isSignedIn()
         && apiKey.matches('^[a-f0-9]{40}$')
@@ -205,7 +206,7 @@ service cloud.firestore {
         && incoming().apiKey == apiKey
         && incoming().userId == request.auth.uid
         && incoming().userEmail is string && incoming().userEmail.size() <= 200;
-      allow delete: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+      allow delete: if isAdmin() || (isSignedIn() && resource != null && resource.data.userId == request.auth.uid);
     }
   }
 }

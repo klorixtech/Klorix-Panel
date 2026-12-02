@@ -168,41 +168,161 @@ export function emptyPlatformCounts(): Record<PlatformKey, number> {
   };
 }
 
-/**
- * Classifies an SMM provider service into a clean platform section
- * (Instagram, Facebook, YouTube, Twitter, Spotify, TikTok, Telegram, LinkedIn, etc.).
- */
-export function detectPlatform(category: string, name: string): PlatformKey {
-  const haystack = `${category} ${name}`.toLowerCase();
+function matchPlatformInText(raw: string): PlatformKey | null {
+  const text = raw.toLowerCase();
+  if (!text.trim()) return null;
 
-  if (/\b(instagram|insta|ig|igtv)\b|instagram/i.test(haystack)) return 'instagram';
-  if (/\b(facebook|fb)\b|facebook/i.test(haystack)) return 'facebook';
-  if (/\b(youtube|yt)\b|youtube/i.test(haystack)) return 'youtube';
-  if (/\b(tiktok|tik\s?tok)\b|tiktok/i.test(haystack)) return 'tiktok';
-  if (/\b(telegram|tg)\b|telegram/i.test(haystack)) return 'telegram';
-  if (/\b(twitter|tweet|retweet)\b|\bx\s+(followers|likes|views|retweets|comments|impressions)\b/i.test(haystack)) {
+  // 1. Website Traffic ALWAYS wins first (e.g. "Website Traffic from Facebook / Instagram / Argentina")
+  if (
+    /\b(website\s?traffic|web\s?traffic|traffic\s+from|organic\s+traffic|direct\s+traffic|search\s+traffic|referral\s+traffic|social\s+traffic|website\s+visitors|targeted\s+traffic|google\s+traffic|seo\s+traffic|alexa\s+rank|backlinks)\b/i.test(
+      text
+    ) ||
+    text.includes('website traffic')
+  ) {
+    return 'website';
+  }
+
+  // 2. Explicit niche / other platforms MUST NOT leak into Instagram/Facebook
+  if (
+    /\b(kwai|likee|quora|vkontakte|vk\.com|vk\s|roblox|shopee|clubhouse|dailymotion|vimeo|imdb|trustpilot|tripadvisor|audiomack|deezer|shazam|mixcloud|tidal|apple\s?music|tumblr|flickr|medium\.com|kick\.com|kick\s|bigo|rumble|trovo|odnoklassniki|ok\.ru|yandex|amazon|ebay|etsy|google\s+(maps|review|reviews|play|business|my)|play\s?store|app\s?store|android\s+app|ios\s+app)\b/i.test(
+      text
+    )
+  ) {
+    return 'other';
+  }
+
+  // 3. Primary social media platforms (strict word-boundary checks)
+  if (/\b(instagram|insta|igtv)\b|\big\s+(followers|likes|views|reels|story|comments|saves|impressions|reach|live)\b/i.test(text)) {
+    return 'instagram';
+  }
+  if (/\b(facebook)\b|\bfb\s+(followers|likes|page|post|views|reels|video|group|share|shares|comment|comments|live|reaction|reactions|watch)\b/i.test(text)) {
+    return 'facebook';
+  }
+  if (/\b(youtube|youtu\.be)\b|\byt\s+(views|subscribers|likes|watch|shorts|comments|live)\b/i.test(text)) {
+    return 'youtube';
+  }
+  if (/\b(tiktok|tik\s?tok|tik-tok)\b/i.test(text)) {
+    return 'tiktok';
+  }
+  if (/\b(telegram|t\.me)\b|\btg\s+(members|views|reactions|subscribers|post|channel|votes)\b/i.test(text)) {
+    return 'telegram';
+  }
+  if (
+    /\b(twitter|tweet|tweets|retweet|retweets|x\.com)\b|twitter\s*\/\s*x|\bx\s*[-|:•]\s*(followers|likes|views|retweets|comments|impressions|poll|space|bookmark)|\bx\s+(followers|likes|views|retweets|comments|impressions|poll|space|bookmarks)\b/i.test(
+      text
+    )
+  ) {
     return 'twitter';
   }
-  if (/\b(spotify|apple\s?music|deezer|audiomack)\b|spotify/i.test(haystack)) return 'spotify';
-  if (/\b(linkedin)\b|linkedin/i.test(haystack)) return 'linkedin';
-  if (/\b(discord)\b|discord/i.test(haystack)) return 'discord';
-  if (/\b(threads)\b|threads\.net/i.test(haystack)) return 'threads';
-  if (/\b(whatsapp)\b|whatsapp/i.test(haystack)) return 'whatsapp';
-  if (/\b(snapchat)\b|snapchat/i.test(haystack)) return 'snapchat';
-  if (/\b(twitch|kick)\b|twitch/i.test(haystack)) return 'twitch';
-  if (/\b(pinterest)\b|pinterest/i.test(haystack)) return 'pinterest';
-  if (/\b(soundcloud)\b|soundcloud/i.test(haystack)) return 'soundcloud';
-  if (/\b(reddit|subreddit)\b|reddit/i.test(haystack)) return 'reddit';
-  if (/\b(website\s?traffic|web\s?traffic|seo|google\s?traffic)\b/i.test(haystack)) return 'website';
+  if (/\b(spotify)\b/i.test(text)) return 'spotify';
+  if (/\b(linkedin|linked\s+in)\b/i.test(text)) return 'linkedin';
+  if (/\b(discord)\b/i.test(text)) return 'discord';
+  if (/\b(threads|threads\.net)\b/i.test(text)) return 'threads';
+  if (/\b(whatsapp)\b/i.test(text)) return 'whatsapp';
+  if (/\b(snapchat)\b/i.test(text)) return 'snapchat';
+  if (/\b(twitch)\b/i.test(text)) return 'twitch';
+  if (/\b(pinterest)\b/i.test(text)) return 'pinterest';
+  if (/\b(soundcloud)\b/i.test(text)) return 'soundcloud';
+  if (/\b(reddit|subreddit)\b/i.test(text)) return 'reddit';
 
-  for (const p of PLATFORMS) {
-    if (p.key === 'other') continue;
-    if (p.keywords.some((kw) => haystack.includes(kw))) {
-      return p.key;
-    }
-  }
+  return null;
+}
+
+/**
+ * Strictly classifies an SMM service by checking Category FIRST,
+ * and only checking Service Name if Category does not identify a platform.
+ * Prevents "Website Traffic from Instagram" or "Kwai / Likee / Quora" from
+ * leaking into Instagram or Facebook.
+ */
+export function detectPlatform(category: string, name: string): PlatformKey {
+  const fromCategory = matchPlatformInText(category || '');
+  if (fromCategory) return fromCategory;
+
+  const fromName = matchPlatformInText(name || '');
+  if (fromName) return fromName;
 
   return 'other';
+}
+
+export function resolveServicePlatform(svc: {
+  category: string;
+  name: string;
+  platform?: PlatformKey;
+}): PlatformKey {
+  return detectPlatform(svc.category, svc.name);
+}
+
+/**
+ * Ranks SMM categories so the most popular, high-demand categories
+ * (Followers, Page Likes, Post Likes, Views/Reels, Subscribers/Members)
+ * always appear at the TOP instead of upside-down alphabetical order.
+ */
+export function getCategoryPopularityRank(category: string): number {
+  const c = (category || '').toLowerCase();
+  if (/\b(best|recommended|popular|top\s+selling|hot|exclusive|cheapest|featured)\b/.test(c)) {
+    if (/\b(follower|like|view|subscriber|member)\b/.test(c)) return 1;
+    return 2;
+  }
+  if (/\b(follower|followers)\b/.test(c) && !/\b(bot|drop|country|arab|indian|brazil|usa|uk|turkish|russian|targeted|male|female)\b/.test(c)) {
+    return 3;
+  }
+  if (/\b(page\s+like|page\s+likes|profile\s+follower)\b/.test(c)) return 4;
+  if (/\b(follower|followers)\b/.test(c)) return 5;
+  if (/\b(post\s+like|post\s+likes|likes|like|reaction|reactions)\b/.test(c) && !/\b(comment\s+like)\b/.test(c)) {
+    return 6;
+  }
+  if (/\b(reel|reels|short|shorts|video\s+view|views|view)\b/.test(c) && !/\b(story|live)\b/.test(c)) {
+    return 7;
+  }
+  if (/\b(subscriber|subscribers|member|members|channel\s+member|group\s+member)\b/.test(c)) {
+    return 8;
+  }
+  if (/\b(watch\s*time|monetiz|live\s+stream|live\s+view)\b/.test(c)) return 9;
+  if (/\b(story|stories|plays|streams|listener|listeners)\b/.test(c)) return 10;
+  if (/\b(comment|comments)\b/.test(c)) return 11;
+  if (/\b(share|shares|save|saves|retweet|retweets|repost|impression|reach|bookmark)\b/.test(c)) {
+    return 12;
+  }
+  if (/\b(review|reviews|rating|poll|vote|mention|event|auto)\b/.test(c)) return 14;
+  return 15;
+}
+
+export function sortServicesPopularFirst<
+  T extends {
+    category: string;
+    name: string;
+    providerRate: number;
+    providerIndex?: number;
+    providerServiceId: string;
+  },
+>(list: T[]): T[] {
+  const platformOrder = PLATFORMS.map((p) => p.key);
+  return [...list].sort((a, b) => {
+    const pA = platformOrder.indexOf(resolveServicePlatform(a));
+    const pB = platformOrder.indexOf(resolveServicePlatform(b));
+    if (pA !== pB) return pA - pB;
+
+    const rA = getCategoryPopularityRank(a.category);
+    const rB = getCategoryPopularityRank(b.category);
+    if (rA !== rB) return rA - rB;
+
+    if (a.category !== b.category) {
+      // Preserve provider order if both have providerIndex, else clean alphabetical
+      if (a.providerIndex !== undefined && b.providerIndex !== undefined) {
+        return a.providerIndex - b.providerIndex;
+      }
+      return a.category.localeCompare(b.category);
+    }
+
+    // Within the exact same category: cheapest/standard popular services at the TOP!
+    if (a.providerRate !== b.providerRate) {
+      return a.providerRate - b.providerRate;
+    }
+    if (a.providerIndex !== undefined && b.providerIndex !== undefined) {
+      return a.providerIndex - b.providerIndex;
+    }
+    return Number(a.providerServiceId) - Number(b.providerServiceId);
+  });
 }
 
 export function calculateSellingRate(providerRate: number, profitMarginPercent: number): number {

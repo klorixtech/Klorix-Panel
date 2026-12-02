@@ -24,6 +24,7 @@ export interface UserProfile {
   uid: string;
   email: string;
   displayName: string;
+  photoURL?: string;
   role: UserRole;
   balanceUsd: number;
   totalSpentUsd: number;
@@ -79,6 +80,7 @@ export interface SmmService {
   dripfeed: boolean;
   enabled: boolean;
   sortOrder: number;
+  providerIndex?: number;
   updatedAt: number;
 }
 
@@ -115,6 +117,10 @@ export interface OrderRecord {
   startCount: string;
   remains: string;
   source?: 'web' | 'api';
+  needsDispatch?: boolean;
+  providerError?: string;
+  retryCount?: number;
+  lastRetryAt?: number;
   createdAt: number;
   updatedAt: number;
 }

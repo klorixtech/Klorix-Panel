@@ -125,89 +125,90 @@ export function AuthScreen({ onAuthNotice }: AuthScreenProps) {
   };
 
   return (
-    <div className="min-h-screen bg-[#07090F] text-slate-100 relative overflow-hidden flex flex-col justify-center">
+    <div className="min-h-screen w-full bg-[#07090F] text-slate-100 relative overflow-x-hidden grid grid-cols-1 lg:grid-cols-12">
       {/* Subtle atmospheric dark SaaS radial glow */}
       <div
         aria-hidden="true"
         className="pointer-events-none fixed inset-0 overflow-hidden"
       >
-        <div className="absolute -top-40 left-1/4 w-[36rem] h-[36rem] rounded-full bg-indigo-600/12 blur-[120px]" />
-        <div className="absolute bottom-0 right-1/4 w-[28rem] h-[28rem] rounded-full bg-violet-600/10 blur-[120px]" />
+        <div className="absolute -top-40 left-0 w-[44rem] h-[44rem] rounded-full bg-indigo-600/14 blur-[130px]" />
+        <div className="absolute bottom-0 right-0 w-[36rem] h-[36rem] rounded-full bg-violet-600/12 blur-[130px]" />
       </div>
 
-      <div className="relative z-10 w-full max-w-[1440px] mx-auto px-5 sm:px-10 lg:px-14 py-10 lg:py-16">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-center">
-          {/* Left Column: Editorial Product Narrative */}
-          <div className="lg:col-span-7 flex flex-col justify-between space-y-10 py-2">
-            <div className="space-y-8">
-              <div className="flex items-center">
-                <KlorixWordmark className="h-9 sm:h-10" />
-              </div>
+      {/* Left Column: Full-Bleed Editorial Product Showcase */}
+      <div className="relative z-10 lg:col-span-7 flex flex-col justify-between px-6 sm:px-10 lg:px-14 xl:px-20 2xl:px-24 py-8 sm:py-10 lg:py-14 bg-gradient-to-br from-[#0B1122]/90 via-[#07090F] to-[#0D1022]/85">
+        <div className="flex items-center justify-between gap-4">
+          <KlorixWordmark className="h-9 sm:h-10" />
+          <span className="text-[11px] font-mono uppercase tracking-widest text-slate-400">
+            SMM Workspace
+          </span>
+        </div>
 
-              <div className="space-y-4 max-w-xl">
-                <h1
-                  className="font-display text-3xl sm:text-4xl lg:text-[2.75rem] font-bold tracking-tight text-white leading-[1.12]"
-                  style={{ textWrap: 'balance' }}
-                >
-                  Automated SMM ordering built for scale and margin control
-                </h1>
-                <p className="text-base text-slate-400 leading-relaxed max-w-lg">
-                  One unified workspace for both customers and administrators. Sync thousands of
-                  provider services across Facebook, Instagram, TikTok, and YouTube with real-time
-                  USD wallet billing and bKash/Nagad top-ups.
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 pt-4 border-t border-slate-800/80">
-                <div className="space-y-2">
-                  <Layers className="w-5 h-5 text-indigo-400" />
-                  <h2 className="text-sm font-semibold text-slate-100">
-                    Platform-Sectioned Sync
-                  </h2>
-                  <p className="text-xs text-slate-400 leading-relaxed">
-                    Gradual batch import separates Facebook, Instagram, TikTok & more automatically
-                    and cleans dropped services.
-                  </p>
-                </div>
-
-                <div className="space-y-2">
-                  <Wallet className="w-5 h-5 text-violet-400" />
-                  <h2 className="text-sm font-semibold text-slate-100">
-                    USD Wallet via bKash & Nagad
-                  </h2>
-                  <p className="text-xs text-slate-400 leading-relaxed">
-                    Customers fund in BDT at your live exchange rate (default ৳135/$1) and spend in
-                    clean USD balances.
-                  </p>
-                </div>
-
-                <div className="space-y-2">
-                  <ShieldCheck className="w-5 h-5 text-emerald-400" />
-                  <h2 className="text-sm font-semibold text-slate-100">
-                    First-Account Admin Access
-                  </h2>
-                  <p className="text-xs text-slate-400 leading-relaxed">
-                    The very first email account registered on Klorix Panel automatically claims
-                    full Administrator control.
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-slate-500">
-              <span>PerfectPanel v2 API Proxy</span>
-              <span aria-hidden="true">·</span>
-              <span>Firebase Auth & Firestore</span>
-              <span aria-hidden="true">·</span>
-              <span>Vercel Ready</span>
-            </div>
+        <div className="my-10 lg:my-14 space-y-8">
+          <div className="space-y-4 max-w-2xl">
+            <h1
+              className="font-display text-3xl sm:text-4xl lg:text-5xl xl:text-[3.25rem] font-bold tracking-tight text-white leading-[1.08]"
+              style={{ textWrap: 'balance' }}
+            >
+              Automated SMM ordering built for scale and margin control
+            </h1>
+            <p className="text-base xl:text-lg text-slate-400 leading-relaxed max-w-2xl">
+              One unified workspace for both customers and administrators. Sync thousands of
+              provider services across Facebook, Instagram, TikTok, and YouTube with real-time
+              USD wallet billing and bKash/Nagad top-ups.
+            </p>
           </div>
 
-          {/* Right Column: Unified Login / Register Card */}
-          <div className="lg:col-span-5 flex items-center">
-            <div className="w-full glass-surface rounded-2xl p-7 sm:p-8 shadow-2xl shadow-black/40">
-              {/* Segmented Auth Mode Switch */}
-              <div className="grid grid-cols-2 gap-1 p-1 bg-slate-900/90 border border-slate-800 rounded-xl mb-6">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 xl:gap-6 pt-6 border-t border-slate-800/80">
+            <div className="rounded-2xl bg-slate-900/45 border border-slate-800/80 p-5 space-y-2.5">
+              <Layers className="w-5 h-5 text-indigo-400" />
+              <h2 className="text-sm font-semibold text-slate-100">
+                Platform-Sectioned Sync
+              </h2>
+              <p className="text-xs text-slate-400 leading-relaxed">
+                Gradual batch import separates Facebook, Instagram, TikTok &amp; more automatically
+                and cleans dropped services.
+              </p>
+            </div>
+
+            <div className="rounded-2xl bg-slate-900/45 border border-slate-800/80 p-5 space-y-2.5">
+              <Wallet className="w-5 h-5 text-violet-400" />
+              <h2 className="text-sm font-semibold text-slate-100">
+                USD Wallet via bKash &amp; Nagad
+              </h2>
+              <p className="text-xs text-slate-400 leading-relaxed">
+                Customers fund in BDT at your live exchange rate (default ৳135/$1) and spend in
+                clean USD balances.
+              </p>
+            </div>
+
+            <div className="rounded-2xl bg-slate-900/45 border border-slate-800/80 p-5 space-y-2.5">
+              <ShieldCheck className="w-5 h-5 text-emerald-400" />
+              <h2 className="text-sm font-semibold text-slate-100">
+                First-Account Admin Access
+              </h2>
+              <p className="text-xs text-slate-400 leading-relaxed">
+                The very first email account registered on Klorix Panel automatically claims
+                full Administrator control.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-slate-500">
+          <span>PerfectPanel v2 API Proxy</span>
+          <span aria-hidden="true">·</span>
+          <span>Firebase Auth &amp; Firestore</span>
+          <span aria-hidden="true">·</span>
+          <span>Vercel Ready</span>
+        </div>
+      </div>
+
+      {/* Right Column: Full-Height Login / Register Panel */}
+      <div className="relative z-10 lg:col-span-5 flex items-center justify-center px-6 sm:px-10 lg:px-12 xl:px-16 py-10 lg:py-14 bg-[#0B101D]/90 lg:border-l lg:border-slate-800/80">
+        <div className="w-full max-w-md xl:max-w-lg glass-surface rounded-2xl p-7 sm:p-8 xl:p-9 shadow-2xl shadow-black/40">
+          {/* Segmented Auth Mode Switch */}
+          <div className="grid grid-cols-2 gap-1 p-1 bg-slate-900/90 border border-slate-800 rounded-xl mb-6">
                 <button
                   type="button"
                   onClick={() => {
@@ -385,8 +386,6 @@ export function AuthScreen({ onAuthNotice }: AuthScreenProps) {
                 )}
                 Continue with Google
               </button>
-            </div>
-          </div>
         </div>
       </div>
     </div>

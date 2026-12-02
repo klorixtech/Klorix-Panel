@@ -1,8 +1,18 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { doc, runTransaction } from 'firebase/firestore';
-import { Copy, Check, KeyRound, RefreshCw, Eye, EyeOff, Code2, Loader2 } from 'lucide-react';
+import {
+  Copy,
+  Check,
+  KeyRound,
+  RefreshCw,
+  Eye,
+  EyeOff,
+  Code2,
+  Loader2,
+  AlertCircle,
+} from 'lucide-react';
 import type { PricingSettings, UserProfile } from '../types/smm';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { db, isPermissionDeniedError } from '../lib/firebase';
 
 interface ApiDocsViewProps {
   profile: UserProfile;
@@ -17,9 +27,19 @@ function generateSecureHexKey(): string {
 }
 
 export function ApiDocsView({ profile, pricing, onToast }: ApiDocsViewProps) {
+  const [localKey, setLocalKey] = useState<string>(profile.apiKey || '');
   const [showKey, setShowKey] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [errorBanner, setErrorBanner] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (profile.apiKey) {
+      setLocalKey(profile.apiKey);
+    }
+  }, [profile.apiKey]);
+
+  const activeKey = localKey || profile.apiKey || '';
 
   const apiEndpoint =
     typeof window !== 'undefined'
@@ -39,8 +59,10 @@ export function ApiDocsView({ profile, pricing, onToast }: ApiDocsViewProps) {
 
   const handleGenerateKey = async () => {
     setGenerating(true);
+    setErrorBanner(null);
+
     const nextKey = generateSecureHexKey();
-    const oldKey = profile.apiKey;
+    const oldKey = activeKey;
     const nowIso = new Date().toISOString();
 
     try {
@@ -49,7 +71,11 @@ export function ApiDocsView({ profile, pricing, onToast }: ApiDocsViewProps) {
         const newKeyRef = doc(db, 'apiKeys', nextKey);
 
         if (oldKey && oldKey !== nextKey) {
-          tx.delete(doc(db, 'apiKeys', oldKey));
+          const oldKeyRef = doc(db, 'apiKeys', oldKey);
+          const oldSnap = await tx.get(oldKeyRef);
+          if (oldSnap.exists()) {
+            tx.delete(oldKeyRef);
+          }
         }
 
         tx.set(newKeyRef, {
@@ -65,14 +91,25 @@ export function ApiDocsView({ profile, pricing, onToast }: ApiDocsViewProps) {
         });
       });
 
+      setLocalKey(nextKey);
       setShowKey(true);
       onToast(
         'success',
         oldKey ? 'New API key generated' : 'API key created',
-        'Use this key with PerfectPanel v2 compatible SMM panels.'
+        'Your new Reseller API key is ready to copy.'
       );
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, `apiKeys/${nextKey}`);
+      if (isPermissionDeniedError(err)) {
+        const msg =
+          'Firestore security rules need to be updated before generating API keys. Please copy the latest rules from firebase/firestore.rules and click Publish in Firebase Console → Firestore Database → Rules.';
+        setErrorBanner(msg);
+        onToast('error', 'Firestore rules update needed', msg);
+      } else {
+        const msg =
+          err instanceof Error ? err.message : 'Unable to generate API key right now. Please try again.';
+        setErrorBanner(msg);
+        onToast('error', 'Could not generate API key', msg);
+      }
     } finally {
       setGenerating(false);
     }
@@ -159,13 +196,13 @@ export function ApiDocsView({ profile, pricing, onToast }: ApiDocsViewProps) {
               <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
                 <div className="flex-1 min-w-0 rounded-xl bg-slate-950/80 border border-slate-800 px-3.5 py-2.5 font-mono text-xs sm:text-sm text-slate-100 flex items-center justify-between gap-2">
                   <span className="truncate">
-                    {profile.apiKey
+                    {activeKey
                       ? showKey
-                        ? profile.apiKey
+                        ? activeKey
                         : '••••••••••••••••••••••••••••••••••••••••'
                       : 'No API key generated yet'}
                   </span>
-                  {profile.apiKey && (
+                  {activeKey && (
                     <button
                       type="button"
                       onClick={() => setShowKey((prev) => !prev)}
@@ -177,10 +214,10 @@ export function ApiDocsView({ profile, pricing, onToast }: ApiDocsViewProps) {
                   )}
                 </div>
 
-                {profile.apiKey && (
+                {activeKey && (
                   <button
                     type="button"
-                    onClick={() => copyText(profile.apiKey!, 'key', 'API Key')}
+                    onClick={() => copyText(activeKey, 'key', 'API Key')}
                     className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-medium text-slate-200 cursor-pointer shrink-0"
                   >
                     {copiedId === 'key' ? (
@@ -203,9 +240,20 @@ export function ApiDocsView({ profile, pricing, onToast }: ApiDocsViewProps) {
                   ) : (
                     <RefreshCw className="w-4 h-4" />
                   )}
-                  {profile.apiKey ? 'Regenerate' : 'Generate Key'}
+                  {activeKey ? 'Regenerate' : 'Generate Key'}
                 </button>
               </div>
+
+              {errorBanner && (
+                <div
+                  role="alert"
+                  className="mt-3 rounded-xl bg-rose-500/10 border border-rose-500/30 px-3.5 py-2.5 text-xs text-rose-200 flex items-start gap-2 leading-relaxed"
+                >
+                  <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                  <span>{errorBanner}</span>
+                </div>
+              )}
+
               <p className="text-[11px] text-slate-500 mt-2">
                 Keep your API key secret. Regenerating a new key immediately revokes the previous key.
               </p>

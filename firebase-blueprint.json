@@ -8,6 +8,7 @@
         "uid": { "type": "string", "maxLength": 128 },
         "email": { "type": "string", "format": "email", "maxLength": 200 },
         "displayName": { "type": "string", "maxLength": 120 },
+        "photoURL": { "type": "string", "maxLength": 600 },
         "role": { "type": "string", "enum": ["user", "admin"] },
         "balanceUsd": { "type": "number" },
         "totalSpentUsd": { "type": "number" },

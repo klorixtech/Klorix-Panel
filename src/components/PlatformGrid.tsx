@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import type { PlatformKey, SmmService } from '../types/smm';
-import { PLATFORM_MAP, PLATFORMS } from '../lib/platforms';
+import { PLATFORM_MAP, PLATFORMS, resolveServicePlatform } from '../lib/platforms';
 import { PlatformIcon } from './PlatformIcon';
 
 interface PlatformGridProps {
@@ -21,7 +21,8 @@ export function PlatformGrid({
 
   const counts = new Map<PlatformKey, number>();
   for (const s of services) {
-    counts.set(s.platform, (counts.get(s.platform) || 0) + 1);
+    const p = resolveServicePlatform(s);
+    counts.set(p, (counts.get(p) || 0) + 1);
   }
 
   const visiblePlatforms = showEmptyPlatforms

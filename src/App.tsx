@@ -27,6 +27,7 @@ import {
 } from './lib/firebase';
 import { formatUsdCompact } from './lib/platforms';
 import { syncProviderServices } from './lib/serviceSync';
+import { runOrderAutoSyncCycle } from './lib/orderAutoSync';
 import { smmApiClient } from './lib/apiClient';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ToastContainer } from './components/ToastContainer';
@@ -91,6 +92,17 @@ function KlorixAppInner() {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
   const autoSyncTriggeredRef = useRef(false);
+  const orderSyncBusyRef = useRef(false);
+  const latestOrdersRef = useRef<OrderRecord[]>([]);
+  const latestProviderRef = useRef<ProviderSettings>(provider);
+
+  useEffect(() => {
+    latestOrdersRef.current = orders;
+  }, [orders]);
+
+  useEffect(() => {
+    latestProviderRef.current = provider;
+  }, [provider]);
 
   const addToast = useCallback(
     (type: ToastItem['type'], title: string, message?: string) => {
@@ -354,6 +366,53 @@ function KlorixAppInner() {
         });
     }
   }, [profile, pricing, provider, syncProgress?.active, addToast]);
+
+  // Automatic Background Order Retry (Pending orders awaiting provider funds) & Live Provider Status Mirroring
+  useEffect(() => {
+    if (!profile) return;
+    const isAdminUser = profile.role === 'admin';
+    const intervalMs = isAdminUser ? 45_000 : 60_000;
+
+    const tick = async () => {
+      if (orderSyncBusyRef.current) return;
+      const currentOrders = latestOrdersRef.current;
+      if (currentOrders.length === 0) return;
+
+      orderSyncBusyRef.current = true;
+      try {
+        const res = await runOrderAutoSyncCycle({
+          orders: currentOrders,
+          isAdmin: isAdminUser,
+          provider: latestProviderRef.current,
+          maxBatch: isAdminUser ? 15 : 8,
+        });
+        if (isAdminUser && res.dispatched > 0) {
+          addToast(
+            'success',
+            `${res.dispatched} pending order${res.dispatched > 1 ? 's' : ''} confirmed`,
+            'Auto-retry successfully dispatched waiting orders to the SMM provider.'
+          );
+        }
+      } catch {
+        // Silently retry on next interval
+      } finally {
+        orderSyncBusyRef.current = false;
+      }
+    };
+
+    // Initial check shortly after login, then periodic interval
+    const bootTimer = setTimeout(() => {
+      void tick();
+    }, 6_000);
+    const loop = setInterval(() => {
+      void tick();
+    }, intervalMs);
+
+    return () => {
+      clearTimeout(bootTimer);
+      clearInterval(loop);
+    };
+  }, [profile?.uid, profile?.role, addToast]);
 
   const handleSignOut = async () => {
     await signOut(auth);
