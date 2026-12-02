@@ -173,7 +173,10 @@ export function NewOrderView({
     : 0;
   const profitUsd = Math.max(0, Number((totalChargeUsd - providerCostUsd).toFixed(6)));
 
-  const hasEnoughBalance = profile.balanceUsd >= totalChargeUsd && totalChargeUsd > 0;
+  const isAdmin = profile.role === 'admin';
+  const hasEnoughBalance = isAdmin
+    ? activeService !== null && numericQty > 0
+    : profile.balanceUsd >= totalChargeUsd && totalChargeUsd > 0;
   const isQtyValid =
     activeService !== null &&
     numericQty >= activeService.min &&
@@ -324,8 +327,8 @@ export function NewOrderView({
       ratePer1kUsd: sellRate,
       providerRatePer1kUsd: svc.providerRate,
       costUsd: cost,
-      chargeUsd: charge,
-      profitUsd: profit,
+      chargeUsd: Math.max(charge, 0.0001),
+      profitUsd: isAdmin ? 0 : profit,
       providerOrderId,
       status: initialStatus,
       startCount: '0',
@@ -337,6 +340,7 @@ export function NewOrderView({
       providerError,
       retryCount: 0,
       refunded: false,
+      adminFreeOrder: isAdmin,
       createdAt: now,
       updatedAt: now,
     });
@@ -351,7 +355,7 @@ export function NewOrderView({
         const currentSpent = Number(userSnap.data().totalSpentUsd) || 0;
         const currentOrders = Number(userSnap.data().totalOrders) || 0;
 
-        if (currentBalance < charge) {
+        if (!isAdmin && currentBalance < charge) {
           throw new Error('Insufficient USD balance to complete this order.');
         }
 
@@ -381,12 +385,20 @@ export function NewOrderView({
 
         assignedDisplayOrderId = displayId;
 
-        tx.update(userRef, {
-          balanceUsd: Number((currentBalance - charge).toFixed(6)),
-          totalSpentUsd: Number((currentSpent + charge).toFixed(6)),
-          totalOrders: currentOrders + 1,
-          updatedAt: nowIso,
-        });
+        if (isAdmin) {
+          // Admin places orders freely without deducting wallet balance or needing Add Funds
+          tx.update(userRef, {
+            totalOrders: currentOrders + 1,
+            updatedAt: nowIso,
+          });
+        } else {
+          tx.update(userRef, {
+            balanceUsd: Number((currentBalance - charge).toFixed(6)),
+            totalSpentUsd: Number((currentSpent + charge).toFixed(6)),
+            totalOrders: currentOrders + 1,
+            updatedAt: nowIso,
+          });
+        }
 
         tx.set(orderRef, buildOrderRecord(displayId));
       });
@@ -439,7 +451,7 @@ export function NewOrderView({
       return;
     }
 
-    if (profile.balanceUsd < totalChargeUsd) {
+    if (!isAdmin && profile.balanceUsd < totalChargeUsd) {
       onToast(
         'warning',
         'Insufficient USD balance',
@@ -459,9 +471,11 @@ export function NewOrderView({
       onToast(
         'success',
         `Order #${displayOrderId} placed`,
-        `Charged ${formatUsd(totalChargeUsd, 4)} for ${numericQty.toLocaleString()} units.`
+        isAdmin
+          ? `Submitted free for ${numericQty.toLocaleString()} units (Admin Free Access).`
+          : `Charged ${formatUsd(totalChargeUsd, 4)} for ${numericQty.toLocaleString()} units.`
       );
-      onNavigate('orders');
+      onNavigate(isAdmin ? 'admin-orders' : 'orders');
     } catch (err) {
       onToast(
         'error',
@@ -487,7 +501,7 @@ export function NewOrderView({
       );
       return;
     }
-    if (profile.balanceUsd < massTotalChargeUsd) {
+    if (!isAdmin && profile.balanceUsd < massTotalChargeUsd) {
       onToast(
         'warning',
         'Insufficient USD balance',
@@ -508,9 +522,11 @@ export function NewOrderView({
       onToast(
         'success',
         `${placed} mass orders placed`,
-        `Total charged: ${formatUsd(massTotalChargeUsd, 4)} USD.`
+        isAdmin
+          ? 'Submitted free (Admin Free Access — no balance deducted).'
+          : `Total charged: ${formatUsd(massTotalChargeUsd, 4)} USD.`
       );
-      onNavigate('orders');
+      onNavigate(isAdmin ? 'admin-orders' : 'orders');
     } catch (err) {
       onToast(
         'error',
@@ -554,18 +570,22 @@ export function NewOrderView({
             </div>
             <div className="min-w-0">
               <p className="font-mono text-sm sm:text-base font-bold text-white tabular-nums truncate">
-                {formatUsdCompact(profile.balanceUsd)}
+                {isAdmin ? 'Unlimited' : formatUsdCompact(profile.balanceUsd)}
               </p>
-              <p className="text-[11px] sm:text-xs text-slate-400">Balance</p>
+              <p className="text-[11px] sm:text-xs text-slate-400">
+                {isAdmin ? 'Admin Free Access' : 'Balance'}
+              </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => onNavigate('add-funds')}
-            className="hidden xl:inline-flex text-xs font-medium text-indigo-400 hover:text-indigo-300 whitespace-nowrap cursor-pointer"
-          >
-            + Top Up
-          </button>
+          {!isAdmin && (
+            <button
+              type="button"
+              onClick={() => onNavigate('add-funds')}
+              className="hidden xl:inline-flex text-xs font-medium text-indigo-400 hover:text-indigo-300 whitespace-nowrap cursor-pointer"
+            >
+              + Top Up
+            </button>
+          )}
         </div>
 
         <div className="glass-surface rounded-2xl p-3 sm:p-4 flex items-center gap-2.5 sm:gap-3.5">
@@ -783,8 +803,8 @@ export function NewOrderView({
                     />
                   </div>
 
-                  {/* Insufficient funds banner */}
-                  {activeService && totalChargeUsd > 0 && !hasEnoughBalance && (
+                  {/* Insufficient funds banner (Members only — Admin orders for free) */}
+                  {!isAdmin && activeService && totalChargeUsd > 0 && !hasEnoughBalance && (
                     <div className="rounded-xl bg-amber-500/10 border border-amber-500/25 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div className="flex items-start gap-2.5">
                         <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
@@ -807,10 +827,21 @@ export function NewOrderView({
                   {/* Charge Box & Submit */}
                   <div className="pt-3 border-t border-slate-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div>
-                      <p className="text-xs text-slate-400">Charge (USD)</p>
-                      <p className="font-mono text-2xl font-bold text-white tabular-nums mt-0.5">
-                        {formatUsd(totalChargeUsd, 4)}
+                      <p className="text-xs text-slate-400">
+                        {isAdmin ? 'Admin Free Order (No wallet balance required)' : 'Charge (USD)'}
                       </p>
+                      <p className="font-mono text-2xl font-bold text-white tabular-nums mt-0.5">
+                        {isAdmin ? (
+                          <span className="text-emerald-400">Free</span>
+                        ) : (
+                          formatUsd(totalChargeUsd, 4)
+                        )}
+                      </p>
+                      {isAdmin && activeService && (
+                        <p className="text-[11px] font-mono text-slate-500 tabular-nums mt-0.5">
+                          API base cost: {formatUsd(providerCostUsd, 4)} USD
+                        </p>
+                      )}
                     </div>
 
                     <button
@@ -826,7 +857,7 @@ export function NewOrderView({
                       ) : (
                         <>
                           <ShoppingCart className="w-4 h-4" />
-                          Submit Order
+                          {isAdmin ? 'Submit Free Order' : 'Submit Order'}
                         </>
                       )}
                     </button>
@@ -863,7 +894,7 @@ export function NewOrderView({
                           )}
                         </span>
                         <span className="font-mono text-white font-semibold tabular-nums">
-                          Total: {formatUsd(massTotalChargeUsd, 4)}
+                          {isAdmin ? 'Admin Free' : `Total: ${formatUsd(massTotalChargeUsd, 4)}`}
                         </span>
                       </div>
                       {invalidMassOrders.slice(0, 3).map((errLine) => (
@@ -876,9 +907,15 @@ export function NewOrderView({
 
                   <div className="pt-3 border-t border-slate-800/80 flex items-center justify-between gap-4">
                     <div>
-                      <p className="text-xs text-slate-400">Mass Order Total (USD)</p>
+                      <p className="text-xs text-slate-400">
+                        {isAdmin ? 'Admin Mass Order (Free Access)' : 'Mass Order Total (USD)'}
+                      </p>
                       <p className="font-mono text-2xl font-bold text-white tabular-nums mt-0.5">
-                        {formatUsd(massTotalChargeUsd, 4)}
+                        {isAdmin ? (
+                          <span className="text-emerald-400">Free</span>
+                        ) : (
+                          formatUsd(massTotalChargeUsd, 4)
+                        )}
                       </p>
                     </div>
                     <button
@@ -887,7 +924,7 @@ export function NewOrderView({
                         submitting ||
                         validMassOrders.length === 0 ||
                         invalidMassOrders.length > 0 ||
-                        profile.balanceUsd < massTotalChargeUsd
+                        (!isAdmin && profile.balanceUsd < massTotalChargeUsd)
                       }
                       className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 disabled:opacity-50 text-sm font-semibold text-white transition-all cursor-pointer"
                     >

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import { collection, doc, onSnapshot, query, where } from 'firebase/firestore';
-import { Loader2, Menu, PlusCircle, RefreshCw } from 'lucide-react';
+import { BarChart3, Loader2, Menu, PlusCircle, RefreshCw } from 'lucide-react';
 import type {
   BrandingSettings,
   DepositRequest,
@@ -39,6 +39,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { ToastContainer } from './components/ToastContainer';
 import { AuthScreen, KlorixLogoMark } from './components/AuthScreen';
 import { Sidebar } from './components/Sidebar';
+import { FloatingSupportWidget } from './components/FloatingSupportWidget';
 import { NewOrderView } from './components/NewOrderView';
 import { ServicesCatalogView } from './components/ServicesCatalogView';
 import { OrdersView } from './components/OrdersView';
@@ -60,13 +61,13 @@ const TAB_LABELS: Record<TabKey, string> = {
   orders: 'My Orders',
   'add-funds': 'Add Funds',
   'api-docs': 'Reseller API',
-  'admin-overview': 'Admin / Overview',
+  'admin-overview': 'Admin / Dashboard',
   'admin-provider': 'Admin / Provider & Sync',
   'admin-pricing': 'Admin / Pricing & Rates',
   'admin-deposits': 'Admin / Deposits',
   'admin-orders': 'Admin / Manage Orders',
   'admin-users': 'Admin / Users',
-  'admin-branding': 'Admin / Site & SEO',
+  'admin-branding': 'Admin / Site, SEO & Support',
   'admin-firebase': 'Admin / Firebase & Deploy',
 };
 
@@ -187,13 +188,15 @@ function KlorixAppInner() {
       try {
         const { profile: ensured, isFirstAdminClaim } = await ensureUserProfile(user);
         setProfile(ensured);
+        if (ensured.role === 'admin') {
+          setActiveTab('admin-overview');
+        }
         if (isFirstAdminClaim) {
           addToast(
             'success',
             'Administrator access granted',
             'As the first account registered on Klorix Panel, you have full Admin control.'
           );
-          setActiveTab('admin-overview');
         }
       } catch (err) {
         console.error('Failed to bootstrap profile:', err);
@@ -493,6 +496,7 @@ function KlorixAppInner() {
     return (
       <>
         <AuthScreen branding={branding} onAuthNotice={addToast} />
+        <FloatingSupportWidget branding={branding} />
         <ToastContainer toasts={toasts} onDismiss={dismissToast} />
       </>
     );
@@ -541,13 +545,17 @@ function KlorixAppInner() {
   const myDeposits = isAdmin ? deposits.filter((d) => d.userId === profile.uid) : deposits;
   const pendingDepositsCount = deposits.filter((d) => d.status === 'pending').length;
 
-  // Guard admin tabs if user isn't admin; unify dashboard into new-order
+  // Guard admin tabs for members; remove Add Funds for Admin & land Admin on Admin Dashboard
   const safeTab: TabKey =
     !isAdmin && activeTab.startsWith('admin-')
       ? 'new-order'
-      : activeTab === 'dashboard'
-        ? 'new-order'
-        : activeTab;
+      : isAdmin && activeTab === 'add-funds'
+        ? 'admin-overview'
+        : activeTab === 'dashboard'
+          ? isAdmin
+            ? 'admin-overview'
+            : 'new-order'
+          : activeTab;
 
   return (
     <div className="min-h-screen bg-[#07090F] text-slate-100 w-full overflow-x-hidden">
@@ -600,22 +608,45 @@ function KlorixAppInner() {
               </button>
             )}
 
-            <button
-              type="button"
-              onClick={() => setActiveTab('add-funds')}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600/20 border border-indigo-500/35 text-xs font-mono font-semibold text-indigo-200 hover:bg-indigo-600/30 transition-colors tabular-nums cursor-pointer whitespace-nowrap"
-            >
-              USD {formatUsdCompact(profile.balanceUsd)}
-            </button>
+            {isAdmin ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('admin-overview')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-semibold text-slate-200 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <BarChart3 className="w-3.5 h-3.5 text-indigo-400" />
+                  Dashboard
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('new-order')}
+                  className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <PlusCircle className="w-3.5 h-3.5" />
+                  Free Order
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('add-funds')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600/20 border border-indigo-500/35 text-xs font-mono font-semibold text-indigo-200 hover:bg-indigo-600/30 transition-colors tabular-nums cursor-pointer whitespace-nowrap"
+                >
+                  USD {formatUsdCompact(profile.balanceUsd)}
+                </button>
 
-            <button
-              type="button"
-              onClick={() => setActiveTab('new-order')}
-              className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white transition-colors whitespace-nowrap cursor-pointer"
-            >
-              <PlusCircle className="w-3.5 h-3.5" />
-              New Order
-            </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('new-order')}
+                  className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <PlusCircle className="w-3.5 h-3.5" />
+                  New Order
+                </button>
+              </>
+            )}
           </div>
         </header>
 
@@ -717,6 +748,7 @@ function KlorixAppInner() {
         </main>
       </div>
 
+      <FloatingSupportWidget branding={branding} />
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
     </div>
   );

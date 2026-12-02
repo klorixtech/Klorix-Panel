@@ -17,6 +17,7 @@ import {
   X,
   ChevronLeft,
   ChevronRight,
+  ShieldCheck,
 } from 'lucide-react';
 import type { BrandingSettings, TabKey, UserProfile } from '../types/smm';
 import { formatUsdCompact } from '../lib/platforms';
@@ -58,7 +59,8 @@ export function Sidebar({
 }: SidebarProps) {
   const isAdmin = profile.role === 'admin';
 
-  const userItems: NavItem[] = [
+  // Standard Member navigation
+  const memberItems: NavItem[] = [
     { key: 'new-order', label: 'New Order', icon: ShoppingCart },
     {
       key: 'services',
@@ -71,20 +73,33 @@ export function Sidebar({
     { key: 'api-docs', label: 'Reseller API', icon: Code2 },
   ];
 
+  // Dedicated Admin Panel navigation (Admin Dashboard first, NO Add Funds)
   const adminItems: NavItem[] = [
-    { key: 'admin-overview', label: 'Admin Overview', icon: BarChart3 },
-    { key: 'admin-provider', label: 'Provider & Sync', icon: RefreshCw },
-    { key: 'admin-pricing', label: 'Pricing & Rates', icon: Sliders },
+    { key: 'admin-overview', label: 'Admin Dashboard', icon: BarChart3 },
+    { key: 'admin-orders', label: 'Manage Orders', icon: PackageCheck },
     {
       key: 'admin-deposits',
       label: 'Deposits',
       icon: CreditCard,
       meta: pendingDepositsCount > 0 ? String(pendingDepositsCount) : undefined,
     },
-    { key: 'admin-orders', label: 'Manage Orders', icon: PackageCheck },
+    { key: 'admin-provider', label: 'Provider & Sync', icon: RefreshCw },
+    { key: 'admin-pricing', label: 'Pricing & Rates', icon: Sliders },
     { key: 'admin-users', label: 'Users', icon: Users },
-    { key: 'admin-branding', label: 'Site & SEO', icon: Palette },
+    { key: 'admin-branding', label: 'Site, SEO & Support', icon: Palette },
     { key: 'admin-firebase', label: 'Firebase & Deploy', icon: Database },
+  ];
+
+  // Admin Quick Ordering Tools (Free ordering without Add Funds)
+  const adminQuickTools: NavItem[] = [
+    { key: 'new-order', label: 'Place Free Order', icon: ShoppingCart },
+    {
+      key: 'services',
+      label: 'Services',
+      icon: Layers,
+      meta: servicesCount > 0 ? String(servicesCount) : undefined,
+    },
+    { key: 'orders', label: 'My Orders', icon: ClipboardList },
   ];
 
   const handleNav = (tab: TabKey) => {
@@ -151,7 +166,7 @@ export function Sidebar({
         isCompact ? 'w-[76px]' : 'w-[252px]'
       }`}
     >
-      {/* Desktop Collapse Toggle Button (like SMMGen) */}
+      {/* Desktop Collapse Toggle Button */}
       <button
         type="button"
         onClick={onToggleCollapse}
@@ -184,17 +199,28 @@ export function Sidebar({
         )}
       </div>
 
-      {/* Compact Profile + USD Balance Card (inspired by screenshot) */}
+      {/* Compact Profile Card (Admin sees Free Admin badge; Members see USD Balance) */}
       <div className={`${isCompact ? 'px-2 py-3' : 'px-3.5 py-3.5'} border-b border-slate-800/70 shrink-0`}>
         {isCompact ? (
-          <button
-            type="button"
-            onClick={() => handleNav('add-funds')}
-            title={`Balance: ${formatUsdCompact(profile.balanceUsd)} USD`}
-            className="w-full py-2 rounded-xl bg-slate-900 border border-slate-800 text-center font-mono text-[10px] font-bold text-amber-400 tabular-nums cursor-pointer"
-          >
-            ${profile.balanceUsd.toFixed(2)}
-          </button>
+          isAdmin ? (
+            <button
+              type="button"
+              onClick={() => handleNav('admin-overview')}
+              title="Administrator Panel — Free Order Access"
+              className="w-full py-2 rounded-xl bg-indigo-600/20 border border-indigo-500/35 flex items-center justify-center text-indigo-300 cursor-pointer"
+            >
+              <ShieldCheck className="w-4 h-4" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => handleNav('add-funds')}
+              title={`Balance: ${formatUsdCompact(profile.balanceUsd)} USD`}
+              className="w-full py-2 rounded-xl bg-slate-900 border border-slate-800 text-center font-mono text-[10px] font-bold text-amber-400 tabular-nums cursor-pointer"
+            >
+              ${profile.balanceUsd.toFixed(2)}
+            </button>
+          )
         ) : (
           <div className="rounded-xl bg-[#111728] border border-slate-800/90 p-3.5 text-center space-y-2">
             {profile.photoURL ? (
@@ -213,9 +239,16 @@ export function Sidebar({
               </div>
             )}
             <div>
-              <span className="inline-block px-3 py-0.5 rounded-full bg-amber-400 text-slate-950 font-mono text-xs font-bold tabular-nums">
-                {formatUsdCompact(profile.balanceUsd)}
-              </span>
+              {isAdmin ? (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-[11px] font-semibold">
+                  <ShieldCheck className="w-3 h-3" />
+                  Admin · Free Access
+                </span>
+              ) : (
+                <span className="inline-block px-3 py-0.5 rounded-md bg-amber-400 text-slate-950 font-mono text-xs font-bold tabular-nums">
+                  {formatUsdCompact(profile.balanceUsd)}
+                </span>
+              )}
               <p className="text-xs font-semibold text-white truncate mt-1.5">
                 {profile.displayName || profile.email.split('@')[0]}
               </p>
@@ -229,8 +262,14 @@ export function Sidebar({
 
       {/* Scrollable Navigation Links */}
       <nav className={`flex-1 overflow-y-auto ${isCompact ? 'px-2' : 'px-3'} py-4 space-y-5`}>
-        {renderNavSection('Client Panel', userItems, isCompact)}
-        {isAdmin && renderNavSection('Admin Control', adminItems, isCompact)}
+        {isAdmin ? (
+          <>
+            {renderNavSection('Admin Panel', adminItems, isCompact)}
+            {renderNavSection('Free Order Tools', adminQuickTools, isCompact)}
+          </>
+        ) : (
+          renderNavSection('Client Panel', memberItems, isCompact)
+        )}
       </nav>
 
       {/* Sign Out Footer */}

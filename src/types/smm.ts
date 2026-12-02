@@ -77,6 +77,8 @@ export interface BrandingSettings {
   googleSiteVerification: string;
   orderIdPrefix: string;
   orderStartNumber: number;
+  whatsappUrl?: string;
+  telegramUrl?: string;
   updatedAt: string;
 }
 
@@ -140,6 +142,7 @@ export interface OrderRecord {
   retryCount?: number;
   lastRetryAt?: number;
   refunded?: boolean;
+  adminFreeOrder?: boolean;
   createdAt: number;
   updatedAt: number;
 }

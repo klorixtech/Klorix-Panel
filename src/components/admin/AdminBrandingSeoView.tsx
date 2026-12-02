@@ -10,6 +10,9 @@ import {
   Loader2,
   Search,
   Sparkles,
+  MessageCircle,
+  Send,
+  X,
 } from 'lucide-react';
 import type { BrandingSettings } from '../../types/smm';
 import { db } from '../../lib/firebase';
@@ -19,6 +22,7 @@ import {
   DEFAULT_BRANDING_SETTINGS,
   sanitizeOrderPrefix,
   sanitizeSafeImageSrc,
+  sanitizeSupportLink,
   writeLocalBrandingCache,
 } from '../../lib/branding';
 import klorixLogoImg from '../../assets/klorix-logo.png';
@@ -51,6 +55,8 @@ export function AdminBrandingSeoView({
   const [googleSiteVerification, setGoogleSiteVerification] = useState(
     branding.googleSiteVerification
   );
+  const [whatsappUrl, setWhatsappUrl] = useState(branding.whatsappUrl || '');
+  const [telegramUrl, setTelegramUrl] = useState(branding.telegramUrl || '');
 
   const [uploadingField, setUploadingField] = useState<'logo' | 'icon' | null>(null);
   const [saving, setSaving] = useState(false);
@@ -66,6 +72,8 @@ export function AdminBrandingSeoView({
     setSeoKeywords(branding.seoKeywords);
     setOgImageUrl(branding.ogImageUrl);
     setGoogleSiteVerification(branding.googleSiteVerification);
+    setWhatsappUrl(branding.whatsappUrl || '');
+    setTelegramUrl(branding.telegramUrl || '');
     if (!liveCounterLoaded) {
       setNextOrderNumber(String(branding.orderStartNumber || 100001));
     }
@@ -139,6 +147,8 @@ export function AdminBrandingSeoView({
     const cleanLogo = logoUrl.trim() ? sanitizeSafeImageSrc(logoUrl) : '';
     const cleanIcon = iconUrl.trim() ? sanitizeSafeImageSrc(iconUrl) : '';
     const cleanOg = ogImageUrl.trim() ? sanitizeSafeImageSrc(ogImageUrl) : '';
+    const cleanWhatsapp = whatsappUrl.trim() ? sanitizeSupportLink(whatsappUrl, 'whatsapp') : '';
+    const cleanTelegram = telegramUrl.trim() ? sanitizeSupportLink(telegramUrl, 'telegram') : '';
 
     if (logoUrl.trim() && !cleanLogo) {
       onToast('error', 'Invalid Logo URL', 'Use an https:// URL or upload a PNG/JPG/WebP file.');
@@ -150,6 +160,22 @@ export function AdminBrandingSeoView({
     }
     if (ogImageUrl.trim() && !cleanOg) {
       onToast('error', 'Invalid Social Share Image URL', 'Use an https:// image URL.');
+      return;
+    }
+    if (whatsappUrl.trim() && !cleanWhatsapp) {
+      onToast(
+        'error',
+        'Invalid WhatsApp Link or Number',
+        'Enter a valid https://wa.me/... link or phone number (e.g. +8801712345678).'
+      );
+      return;
+    }
+    if (telegramUrl.trim() && !cleanTelegram) {
+      onToast(
+        'error',
+        'Invalid Telegram Link or Username',
+        'Enter a valid https://t.me/... link or username (e.g. @yourchannel).'
+      );
       return;
     }
 
@@ -169,6 +195,8 @@ export function AdminBrandingSeoView({
       googleSiteVerification: googleSiteVerification.trim().slice(0, 120),
       orderIdPrefix: cleanPrefix,
       orderStartNumber: parsedNextNum,
+      whatsappUrl: cleanWhatsapp,
+      telegramUrl: cleanTelegram,
       updatedAt: nowIso,
     };
 
@@ -292,6 +320,108 @@ export function AdminBrandingSeoView({
               {previewStart + 1}, #{previewPrefix}
               {previewStart + 2}
             </p>
+          </div>
+        </div>
+      </section>
+
+      {/* Section 1b: Floating WhatsApp & Telegram Support Buttons */}
+      <section className="glass-surface rounded-2xl p-6 space-y-5 border-emerald-500/20">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <MessageCircle className="w-4 h-4 text-emerald-400 shrink-0" />
+            <div>
+              <h2 className="font-display text-base font-semibold text-white">
+                WhatsApp &amp; Telegram Floating Corner Button
+              </h2>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Paste your WhatsApp or Telegram link (or both). Whichever link you add will
+                automatically show a direct floating button in the bottom-right corner of the site.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0 text-[11px] font-medium">
+            {sanitizeSupportLink(whatsappUrl, 'whatsapp') && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#25D366]/15 border border-[#25D366]/35 text-[#25D366]">
+                WhatsApp Active
+              </span>
+            )}
+            {sanitizeSupportLink(telegramUrl, 'telegram') && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#229ED9]/15 border border-[#229ED9]/35 text-[#38BDF8]">
+                Telegram Active
+              </span>
+            )}
+            {!sanitizeSupportLink(whatsappUrl, 'whatsapp') &&
+              !sanitizeSupportLink(telegramUrl, 'telegram') && (
+                <span className="text-slate-500">Hidden (no link set)</span>
+              )}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label htmlFor="support-whatsapp" className="block text-xs font-medium text-slate-300 mb-1.5">
+              WhatsApp Link or Phone Number (Optional)
+            </label>
+            <div className="relative flex items-center gap-2">
+              <input
+                id="support-whatsapp"
+                type="text"
+                value={whatsappUrl}
+                onChange={(e) => setWhatsappUrl(e.target.value)}
+                placeholder="https://wa.me/88017XXXXXXXX or 017XXXXXXXX"
+                className="w-full rounded-xl bg-slate-950/80 border border-slate-800 px-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-emerald-500"
+              />
+              {whatsappUrl && (
+                <button
+                  type="button"
+                  onClick={() => setWhatsappUrl('')}
+                  title="Remove WhatsApp button"
+                  className="p-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-400 hover:text-white cursor-pointer shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+            {sanitizeSupportLink(whatsappUrl, 'whatsapp') && (
+              <p className="text-[11px] font-mono text-emerald-400 mt-1 truncate">
+                Links to: {sanitizeSupportLink(whatsappUrl, 'whatsapp')}
+              </p>
+            )}
+          </div>
+
+          <div>
+            <label htmlFor="support-telegram" className="block text-xs font-medium text-slate-300 mb-1.5">
+              Telegram Link or Username (Optional)
+            </label>
+            <div className="relative flex items-center gap-2">
+              <div className="relative flex-1">
+                <Send className="w-3.5 h-3.5 text-sky-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  id="support-telegram"
+                  type="text"
+                  value={telegramUrl}
+                  onChange={(e) => setTelegramUrl(e.target.value)}
+                  placeholder="https://t.me/yourchannel or @yourchannel"
+                  className="w-full rounded-xl bg-slate-950/80 border border-slate-800 pl-9 pr-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                />
+              </div>
+              {telegramUrl && (
+                <button
+                  type="button"
+                  onClick={() => setTelegramUrl('')}
+                  title="Remove Telegram button"
+                  className="p-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-400 hover:text-white cursor-pointer shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+            {sanitizeSupportLink(telegramUrl, 'telegram') && (
+              <p className="text-[11px] font-mono text-sky-400 mt-1 truncate">
+                Links to: {sanitizeSupportLink(telegramUrl, 'telegram')}
+              </p>
+            )}
           </div>
         </div>
       </section>

@@ -398,10 +398,21 @@ export function AdminOrdersView({ orders, provider, onToast }: AdminOrdersViewPr
                         {ord.quantity.toLocaleString()}
                       </td>
                       <td className="py-3.5 px-4 text-right font-mono tabular-nums whitespace-nowrap">
-                        <div className="text-white font-medium">{formatUsd(ord.chargeUsd, 4)}</div>
-                        <div className="text-[11px] text-emerald-400">
-                          +{formatUsd(ord.profitUsd, 4)} profit
-                        </div>
+                        {ord.adminFreeOrder ? (
+                          <>
+                            <div className="text-emerald-400 font-semibold">Admin Free</div>
+                            <div className="text-[11px] text-slate-500">
+                              API {formatUsd(ord.costUsd, 4)}
+                            </div>
+                          </>
+                        ) : (
+                          <>
+                            <div className="text-white font-medium">{formatUsd(ord.chargeUsd, 4)}</div>
+                            <div className="text-[11px] text-emerald-400">
+                              +{formatUsd(ord.profitUsd, 4)} profit
+                            </div>
+                          </>
+                        )}
                       </td>
                       <td className="py-3.5 px-4 whitespace-nowrap">
                         <select

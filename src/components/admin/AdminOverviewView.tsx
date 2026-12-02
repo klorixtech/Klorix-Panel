@@ -8,7 +8,20 @@ import {
   ResponsiveContainer,
   CartesianGrid,
 } from 'recharts';
-import { RefreshCw, CreditCard, Sliders, ArrowUpRight } from 'lucide-react';
+import {
+  RefreshCw,
+  CreditCard,
+  ArrowUpRight,
+  CheckCircle2,
+  Clock,
+  XCircle,
+  Package,
+  TrendingUp,
+  DollarSign,
+  Users,
+  ShoppingCart,
+  MessageCircle,
+} from 'lucide-react';
 import type {
   DepositRequest,
   OrderRecord,
@@ -22,8 +35,11 @@ import {
   formatTimestamp,
   formatUsd,
   formatUsdCompact,
+  getStatusStyle,
   PLATFORMS,
 } from '../../lib/platforms';
+import { formatCustomerOrderId } from '../../lib/branding';
+import { isCanceledStatus } from '../../lib/orderAutoSync';
 
 interface AdminOverviewViewProps {
   pricing: PricingSettings;
@@ -42,15 +58,70 @@ export function AdminOverviewView({
   allUsers,
   onNavigate,
 }: AdminOverviewViewProps) {
-  const totalRevenueUsd = useMemo(
-    () => allOrders.reduce((sum, o) => sum + (Number(o.chargeUsd) || 0), 0),
-    [allOrders]
-  );
+  const orderStats = useMemo(() => {
+    let completed = 0;
+    let canceled = 0;
+    let pendingOrActive = 0;
+    let totalSalesUsd = 0;
+    let totalProfitUsd = 0;
+    let totalProviderCostUsd = 0;
+    let todayOrders = 0;
+    let todaySalesUsd = 0;
+    let todayProfitUsd = 0;
 
-  const totalProfitUsd = useMemo(
-    () => allOrders.reduce((sum, o) => sum + (Number(o.profitUsd) || 0), 0),
-    [allOrders]
-  );
+    const todayKey = new Date().toISOString().slice(0, 10);
+
+    for (const o of allOrders) {
+      const st = (o.status || '').trim().toLowerCase();
+      const isCanceled = isCanceledStatus(st);
+      const isCompleted = st === 'completed';
+
+      if (isCompleted) {
+        completed += 1;
+      } else if (isCanceled) {
+        canceled += 1;
+      } else {
+        pendingOrActive += 1;
+      }
+
+      const createdKey = o.createdAt ? new Date(o.createdAt).toISOString().slice(0, 10) : '';
+      if (createdKey === todayKey) {
+        todayOrders += 1;
+      }
+
+      // Count real sales & profit only from non-canceled, paid customer orders
+      if (!isCanceled && !o.adminFreeOrder) {
+        const charge = Number(o.chargeUsd) || 0;
+        const profit = Number(o.profitUsd) || 0;
+        const cost = Number(o.costUsd) || 0;
+        totalSalesUsd += charge;
+        totalProfitUsd += profit;
+        totalProviderCostUsd += cost;
+
+        if (createdKey === todayKey) {
+          todaySalesUsd += charge;
+          todayProfitUsd += profit;
+        }
+      }
+    }
+
+    const total = allOrders.length;
+    const completionRate = total > 0 ? Math.round((completed / total) * 100) : 0;
+
+    return {
+      total,
+      completed,
+      pendingOrActive,
+      canceled,
+      completionRate,
+      totalSalesUsd,
+      totalProfitUsd,
+      totalProviderCostUsd,
+      todayOrders,
+      todaySalesUsd,
+      todayProfitUsd,
+    };
+  }, [allOrders]);
 
   const pendingDeposits = useMemo(
     () => allDeposits.filter((d) => d.status === 'pending'),
@@ -63,11 +134,19 @@ export function AdminOverviewView({
   );
 
   const totalUserBalancesUsd = useMemo(
-    () => allUsers.reduce((sum, u) => sum + (Number(u.balanceUsd) || 0), 0),
+    () =>
+      allUsers
+        .filter((u) => u.role !== 'admin')
+        .reduce((sum, u) => sum + (Number(u.balanceUsd) || 0), 0),
     [allUsers]
   );
 
-  // Build 7-day revenue & profit chart dataset
+  const customerCount = useMemo(
+    () => allUsers.filter((u) => u.role !== 'admin').length,
+    [allUsers]
+  );
+
+  // Build 7-day sales & profit chart dataset (excluding canceled & admin free orders)
   const chartData = useMemo(() => {
     const days: { dateKey: string; label: string; revenue: number; profit: number; orders: number }[] = [];
     const now = new Date();
@@ -90,9 +169,11 @@ export function AdminOverviewView({
       const key = new Date(ord.createdAt).toISOString().slice(0, 10);
       const bucket = byKey.get(key);
       if (bucket) {
-        bucket.revenue = Number((bucket.revenue + (ord.chargeUsd || 0)).toFixed(4));
-        bucket.profit = Number((bucket.profit + (ord.profitUsd || 0)).toFixed(4));
         bucket.orders += 1;
+        if (!isCanceledStatus(ord.status) && !ord.adminFreeOrder) {
+          bucket.revenue = Number((bucket.revenue + (ord.chargeUsd || 0)).toFixed(4));
+          bucket.profit = Number((bucket.profit + (ord.profitUsd || 0)).toFixed(4));
+        }
       }
     }
     return days;
@@ -102,29 +183,43 @@ export function AdminOverviewView({
     return PLATFORMS.map((p) => ({
       ...p,
       count: services.filter((s) => s.platform === p.key).length,
-    })).filter((p) => p.count > 0);
+    }))
+      .filter((p) => p.count > 0)
+      .slice(0, 8);
   }, [services]);
 
+  const recentOrders = useMemo(() => allOrders.slice(0, 6), [allOrders]);
+  const bdtRate = Number(pricing.usdToBdtRate) || 120;
+
   return (
-    <div className="space-y-8">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+    <div className="space-y-6">
+      {/* Header + Quick Admin Actions */}
+      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
         <div>
           <p className="text-xs text-slate-400">
-            Margin: +{pricing.profitMarginPercent}% · Rate: {formatBdt(pricing.usdToBdtRate)}/$1 USD · Last sync:{' '}
+            Margin: +{pricing.profitMarginPercent}% · Rate: {formatBdt(bdtRate)}/$1 USD · Last sync:{' '}
             {pricing.lastSyncedAt ? formatTimestamp(pricing.lastSyncedAt) : 'Not synced yet'}
           </p>
           <h1 className="font-display text-2xl sm:text-3xl font-bold text-white tracking-tight mt-1">
-            Admin Overview
+            Admin Dashboard
           </h1>
         </div>
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => onNavigate('admin-pricing')}
+            onClick={() => onNavigate('new-order')}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/35 text-xs font-semibold text-emerald-300 transition-colors cursor-pointer"
+          >
+            <ShoppingCart className="w-3.5 h-3.5" />
+            Place Free Order
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('admin-branding')}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-medium text-slate-200 transition-colors cursor-pointer"
           >
-            <Sliders className="w-3.5 h-3.5 text-indigo-400" />
-            Pricing & Rate
+            <MessageCircle className="w-3.5 h-3.5 text-sky-400" />
+            WhatsApp / Telegram
           </button>
           <button
             type="button"
@@ -145,10 +240,11 @@ export function AdminOverviewView({
             <div>
               <p className="text-sm font-semibold text-white">
                 {pendingDeposits.length} pending bKash/Nagad{' '}
-                {pendingDeposits.length === 1 ? 'deposit' : 'deposits'} awaiting review
+                {pendingDeposits.length === 1 ? 'deposit' : 'deposits'} awaiting approval
               </p>
               <p className="text-xs text-slate-400">
-                Total requested credit: {formatUsd(pendingDepositUsd, 2)} USD
+                Total requested credit: {formatUsd(pendingDepositUsd, 2)} USD (
+                {formatBdt(pendingDepositUsd * bdtRate)})
               </p>
             </div>
           </div>
@@ -163,47 +259,151 @@ export function AdminOverviewView({
         </div>
       )}
 
-      {/* 4-column Admin KPIs */}
+      {/* Row 1: Financial & Business KPIs (Sales, Net Profit, Users, Services) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        <div className="glass-surface rounded-2xl p-5">
-          <p className="text-xs text-slate-400">Total Sales Revenue (USD)</p>
-          <p className="mt-2 font-mono text-2xl font-semibold text-white tabular-nums">
-            {formatUsdCompact(totalRevenueUsd)}
+        <div className="glass-surface rounded-2xl p-5 border-indigo-500/20">
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-medium text-slate-400">Total Service Sales</p>
+            <div className="w-8 h-8 rounded-lg bg-indigo-500/15 border border-indigo-500/25 flex items-center justify-center">
+              <DollarSign className="w-4 h-4 text-indigo-400" />
+            </div>
+          </div>
+          <p className="mt-2.5 font-mono text-2xl font-bold text-white tabular-nums">
+            {formatUsdCompact(orderStats.totalSalesUsd)}
           </p>
-          <p className="mt-2 text-xs text-slate-500">
-            {allOrders.length.toLocaleString()} orders placed
+          <p className="mt-1 text-xs font-mono text-indigo-300 tabular-nums">
+            ≈ {formatBdt(orderStats.totalSalesUsd * bdtRate)}
+          </p>
+          <p className="mt-2 text-[11px] text-slate-500">
+            Today: {formatUsdCompact(orderStats.todaySalesUsd)} · API Cost:{' '}
+            {formatUsdCompact(orderStats.totalProviderCostUsd)}
+          </p>
+        </div>
+
+        <div className="glass-surface rounded-2xl p-5 border-emerald-500/20">
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-medium text-slate-400">Net Profit Earned</p>
+            <div className="w-8 h-8 rounded-lg bg-emerald-500/15 border border-emerald-500/25 flex items-center justify-center">
+              <TrendingUp className="w-4 h-4 text-emerald-400" />
+            </div>
+          </div>
+          <p className="mt-2.5 font-mono text-2xl font-bold text-emerald-400 tabular-nums">
+            {formatUsdCompact(orderStats.totalProfitUsd)}
+          </p>
+          <p className="mt-1 text-xs font-mono text-emerald-300/90 tabular-nums">
+            ≈ {formatBdt(orderStats.totalProfitUsd * bdtRate)}
+          </p>
+          <p className="mt-2 text-[11px] text-slate-500">
+            Today: +{formatUsdCompact(orderStats.todayProfitUsd)} · Margin +{pricing.profitMarginPercent}%
           </p>
         </div>
 
         <div className="glass-surface rounded-2xl p-5">
-          <p className="text-xs text-slate-400">Net Profit Earned (USD)</p>
-          <p className="mt-2 font-mono text-2xl font-semibold text-emerald-400 tabular-nums">
-            {formatUsdCompact(totalProfitUsd)}
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-medium text-slate-400">Registered Customers</p>
+            <div className="w-8 h-8 rounded-lg bg-sky-500/15 border border-sky-500/25 flex items-center justify-center">
+              <Users className="w-4 h-4 text-sky-400" />
+            </div>
+          </div>
+          <p className="mt-2.5 font-mono text-2xl font-bold text-white tabular-nums">
+            {customerCount.toLocaleString()}
           </p>
-          <p className="mt-2 text-xs text-slate-500">
-            Active markup: +{pricing.profitMarginPercent}% on provider rates
+          <p className="mt-1 text-xs text-slate-400">
+            Total accounts: {allUsers.length.toLocaleString()}
           </p>
-        </div>
-
-        <div className="glass-surface rounded-2xl p-5">
-          <p className="text-xs text-slate-400">Registered Users</p>
-          <p className="mt-2 font-mono text-2xl font-semibold text-white tabular-nums">
-            {allUsers.length.toLocaleString()}
-          </p>
-          <p className="mt-2 text-xs text-slate-500">
-            Combined wallet liability: {formatUsdCompact(totalUserBalancesUsd)}
+          <p className="mt-2 text-[11px] text-slate-500">
+            Client wallet balance: {formatUsdCompact(totalUserBalancesUsd)}
           </p>
         </div>
 
         <div className="glass-surface rounded-2xl p-5">
-          <p className="text-xs text-slate-400">Synced Catalog Services</p>
-          <p className="mt-2 font-mono text-2xl font-semibold text-indigo-400 tabular-nums">
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-medium text-slate-400">Active Services Catalog</p>
+            <div className="w-8 h-8 rounded-lg bg-violet-500/15 border border-violet-500/25 flex items-center justify-center">
+              <Package className="w-4 h-4 text-violet-400" />
+            </div>
+          </div>
+          <p className="mt-2.5 font-mono text-2xl font-bold text-violet-300 tabular-nums">
             {services.length.toLocaleString()}
           </p>
-          <p className="mt-2 text-xs text-slate-500">
+          <p className="mt-1 text-xs text-slate-400">
+            {platformSummary.length} active platforms
+          </p>
+          <p className="mt-2 text-[11px] text-slate-500">
             Auto-sync: {pricing.autoSyncEnabled ? `Every ${pricing.autoSyncIntervalDays}d` : 'Manual'}
           </p>
         </div>
+      </div>
+
+      {/* Row 2: Dedicated Order Status Breakdown Cards (Total, Completed, Pending/Active, Canceled) */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <button
+          type="button"
+          onClick={() => onNavigate('admin-orders')}
+          className="glass-surface hover:border-indigo-500/40 rounded-2xl p-4 text-left transition-colors cursor-pointer"
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs text-slate-400 font-medium">Total Orders</span>
+            <Package className="w-4 h-4 text-indigo-400" />
+          </div>
+          <p className="mt-2 font-mono text-2xl font-bold text-white tabular-nums">
+            {orderStats.total.toLocaleString()}
+          </p>
+          <p className="mt-1 text-[11px] text-slate-500">
+            {orderStats.todayOrders} placed today
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigate('admin-orders')}
+          className="glass-surface hover:border-emerald-500/40 rounded-2xl p-4 text-left transition-colors cursor-pointer"
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs text-slate-400 font-medium">Completed Orders</span>
+            <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+          </div>
+          <p className="mt-2 font-mono text-2xl font-bold text-emerald-400 tabular-nums">
+            {orderStats.completed.toLocaleString()}
+          </p>
+          <p className="mt-1 text-[11px] text-slate-500">
+            {orderStats.completionRate}% completion rate
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigate('admin-orders')}
+          className="glass-surface hover:border-amber-500/40 rounded-2xl p-4 text-left transition-colors cursor-pointer"
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs text-slate-400 font-medium">Pending / Active</span>
+            <Clock className="w-4 h-4 text-amber-400" />
+          </div>
+          <p className="mt-2 font-mono text-2xl font-bold text-amber-400 tabular-nums">
+            {orderStats.pendingOrActive.toLocaleString()}
+          </p>
+          <p className="mt-1 text-[11px] text-slate-500">
+            In queue, processing, or partial
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigate('admin-orders')}
+          className="glass-surface hover:border-rose-500/40 rounded-2xl p-4 text-left transition-colors cursor-pointer"
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs text-slate-400 font-medium">Canceled Orders</span>
+            <XCircle className="w-4 h-4 text-rose-400" />
+          </div>
+          <p className="mt-2 font-mono text-2xl font-bold text-rose-400 tabular-nums">
+            {orderStats.canceled.toLocaleString()}
+          </p>
+          <p className="mt-1 text-[11px] text-slate-500">
+            Excluded from net sales &amp; profit
+          </p>
+        </button>
       </div>
 
       {/* Analytics Chart + Platform Breakdown */}
@@ -212,14 +412,14 @@ export function AdminOverviewView({
           <div className="flex items-center justify-between mb-6">
             <div>
               <h2 className="font-display text-base font-semibold text-white">
-                7-Day Revenue & Profit (USD)
+                7-Day Sales Revenue &amp; Net Profit (USD)
               </h2>
               <p className="text-xs text-slate-400 mt-0.5">
-                Daily customer spend vs. your net profit margin
+                Daily completed &amp; active customer sales vs. your net profit
               </p>
             </div>
             <div className="flex items-center gap-4 text-xs text-slate-400">
-              <span className="text-indigo-400 font-medium">Revenue</span>
+              <span className="text-indigo-400 font-medium">Sales</span>
               <span aria-hidden="true">·</span>
               <span className="text-emerald-400 font-medium">Net Profit</span>
             </div>
@@ -263,7 +463,7 @@ export function AdminOverviewView({
                 <Area
                   type="monotone"
                   dataKey="revenue"
-                  name="Revenue (USD)"
+                  name="Sales (USD)"
                   stroke="#6366F1"
                   strokeWidth={2}
                   fillOpacity={1}
@@ -294,8 +494,8 @@ export function AdminOverviewView({
 
             {platformSummary.length === 0 ? (
               <p className="text-xs text-slate-500 mt-6">
-                No services synced yet. Connect your SMMGen / PerfectPanel v2 API key to populate
-                platform sections automatically.
+                No services synced yet. Connect your SMM provider API key to populate platform
+                sections automatically.
               </p>
             ) : (
               <div className="mt-5 space-y-3">
@@ -331,6 +531,84 @@ export function AdminOverviewView({
             Manage Provider Sync
           </button>
         </div>
+      </div>
+
+      {/* Recent Orders Quick Snapshot */}
+      <div className="glass-surface rounded-2xl overflow-hidden">
+        <div className="px-6 py-4 border-b border-slate-800/80 flex items-center justify-between gap-3">
+          <div>
+            <h2 className="font-display text-base font-semibold text-white">Recent Orders</h2>
+            <p className="text-xs text-slate-400 mt-0.5">
+              Latest customer &amp; admin orders across your panel
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('admin-orders')}
+            className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-400 hover:text-indigo-300 cursor-pointer whitespace-nowrap"
+          >
+            Manage All Orders
+            <ArrowUpRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        {recentOrders.length === 0 ? (
+          <div className="p-8 text-center text-xs text-slate-500">
+            No orders placed yet. Orders will appear here in real time.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-slate-800/70 text-slate-400 font-medium">
+                  <th className="py-3 px-6">Order ID</th>
+                  <th className="py-3 px-4">User</th>
+                  <th className="py-3 px-4">Service</th>
+                  <th className="py-3 px-4 text-right">Sale / Profit</th>
+                  <th className="py-3 px-6 text-right">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/60">
+                {recentOrders.map((ord) => {
+                  const st = getStatusStyle(ord.status);
+                  return (
+                    <tr key={ord.orderId} className="hover:bg-slate-800/25">
+                      <td className="py-3 px-6 font-mono text-white font-semibold whitespace-nowrap">
+                        #{formatCustomerOrderId(ord)}
+                        {ord.adminFreeOrder && (
+                          <span className="ml-1.5 text-[10px] font-sans font-medium text-emerald-400">
+                            (Admin Free)
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 text-slate-300 max-w-[160px] truncate">
+                        {ord.userEmail}
+                      </td>
+                      <td className="py-3 px-4 text-slate-200 max-w-xs truncate">
+                        {ord.serviceName}
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono tabular-nums whitespace-nowrap">
+                        {ord.adminFreeOrder ? (
+                          <span className="text-emerald-400">Free</span>
+                        ) : (
+                          <>
+                            <span className="text-white">{formatUsd(ord.chargeUsd, 4)}</span>
+                            <span className="text-emerald-400 ml-1.5">
+                              (+{formatUsd(ord.profitUsd, 4)})
+                            </span>
+                          </>
+                        )}
+                      </td>
+                      <td className={`py-3 px-6 text-right font-semibold whitespace-nowrap ${st.textClass}`}>
+                        {st.label}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </div>
   );

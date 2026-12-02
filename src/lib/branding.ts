@@ -16,6 +16,8 @@ export const DEFAULT_BRANDING_SETTINGS: BrandingSettings = {
   googleSiteVerification: '',
   orderIdPrefix: '',
   orderStartNumber: 100001,
+  whatsappUrl: '',
+  telegramUrl: '',
   updatedAt: '',
 };
 
@@ -39,6 +41,54 @@ export function sanitizeOrderPrefix(raw?: string): string {
     .trim()
     .replace(/[^a-zA-Z0-9_-]/g, '')
     .slice(0, 12);
+}
+
+/**
+ * Safely normalizes Admin-entered WhatsApp or Telegram support links/handles
+ * into strict https:// URLs (rejects javascript:, data:, or invalid schemes).
+ */
+export function sanitizeSupportLink(
+  raw: string | undefined,
+  platform: 'whatsapp' | 'telegram'
+): string {
+  const value = (raw || '').trim();
+  if (!value) return '';
+  if (/^(javascript|data|vbscript|file):/i.test(value)) return '';
+
+  if (/^https?:\/\//i.test(value)) {
+    try {
+      const parsed = new URL(value);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        return parsed.toString();
+      }
+      return '';
+    } catch {
+      return '';
+    }
+  }
+
+  if (platform === 'whatsapp') {
+    if (/^(wa\.me|api\.whatsapp\.com|chat\.whatsapp\.com)\//i.test(value)) {
+      return `https://${value}`;
+    }
+    const digits = value.replace(/[^0-9]/g, '');
+    if (digits.length >= 7 && digits.length <= 16) {
+      // Convenience for Bangladesh local numbers like 017XXXXXXXX -> 88017XXXXXXXX
+      const normalized = digits.length === 11 && digits.startsWith('01') ? `88${digits}` : digits;
+      return `https://wa.me/${normalized}`;
+    }
+    return '';
+  }
+
+  // Telegram
+  if (/^(t\.me|telegram\.me|telegram\.dog)\//i.test(value)) {
+    return `https://${value}`;
+  }
+  const handle = value.replace(/^@+/, '').trim();
+  if (/^[a-zA-Z0-9_]{3,64}$/.test(handle)) {
+    return `https://t.me/${handle}`;
+  }
+  return '';
 }
 
 /**

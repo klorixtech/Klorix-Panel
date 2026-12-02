@@ -59,7 +59,7 @@ export async function cancelAndRefundOrderAtomic(
     if (!oSnap.exists()) return;
     const current = oSnap.data() as OrderRecord;
 
-    if (current.refunded !== true && uSnap.exists()) {
+    if (current.refunded !== true && current.adminFreeOrder !== true && uSnap.exists()) {
       const curBal = Number(uSnap.data().balanceUsd) || 0;
       const curSpent = Number(uSnap.data().totalSpentUsd) || 0;
       tx.update(userRef, {
