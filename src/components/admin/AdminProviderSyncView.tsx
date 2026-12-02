@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { doc, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
+import { doc, setDoc } from 'firebase/firestore';
 import {
   RefreshCw,
   Save,
@@ -25,10 +25,12 @@ import type {
 } from '../../types/smm';
 import { db, handleFirestoreError, OperationType } from '../../lib/firebase';
 import { smmApiClient } from '../../lib/apiClient';
+import { clearCatalogChunks } from '../../lib/catalogStore';
 import {
   cleanExistingCatalogBrands,
   parseBrandFilterTerms,
   syncProviderServices,
+  toggleCatalogServiceEnabled,
 } from '../../lib/serviceSync';
 import {
   calculateSellingRate,
@@ -45,6 +47,7 @@ interface AdminProviderSyncViewProps {
   syncLogs: SyncLog[];
   syncProgress: SyncProgress | null;
   onSyncProgress: (progress: SyncProgress | null) => void;
+  onServicesUpdated: (services: SmmService[]) => void;
   onToast: (type: 'success' | 'error' | 'info' | 'warning', title: string, message?: string) => void;
 }
 
@@ -56,6 +59,7 @@ export function AdminProviderSyncView({
   syncLogs,
   syncProgress,
   onSyncProgress,
+  onServicesUpdated,
   onToast,
 }: AdminProviderSyncViewProps) {
   const [providerName, setProviderName] = useState(provider.providerName || 'SMMGen');
@@ -255,10 +259,11 @@ export function AdminProviderSyncView({
         onProgress: (p) => onSyncProgress(p),
       });
 
+      onServicesUpdated(result.services);
       onToast(
         'success',
         'Catalog sync complete',
-        `${result.total.toLocaleString()} services active (+${result.added} new, ${result.updated} updated, -${result.removed} removed).`
+        `${result.total.toLocaleString()} services packed cleanly (+${result.added} new, ${result.updated} updated, -${result.removed} removed).`
       );
     } catch (err) {
       onSyncProgress(null);
@@ -278,12 +283,14 @@ export function AdminProviderSyncView({
 
   const handleToggleService = async (svc: SmmService) => {
     try {
-      await updateDoc(doc(db, 'services', svc.serviceId), {
-        enabled: !svc.enabled,
-        updatedAt: Date.now(),
-      });
+      const updated = await toggleCatalogServiceEnabled(services, svc.serviceId);
+      onServicesUpdated(updated);
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `services/${svc.serviceId}`);
+      onToast(
+        'error',
+        'Could not update service visibility',
+        err instanceof Error ? err.message : 'Please try again.'
+      );
     }
   };
 
@@ -303,15 +310,18 @@ export function AdminProviderSyncView({
         },
         { merge: true }
       );
-      const count = await cleanExistingCatalogBrands(
+      const { changedCount, updatedServices } = await cleanExistingCatalogBrands(
         services,
         brandFilterWords.trim(),
         brandReplaceWith.trim()
       );
+      if (changedCount > 0) {
+        onServicesUpdated(updatedServices);
+      }
       onToast(
-        count > 0 ? 'success' : 'info',
-        count > 0 ? `Cleaned ${count} services` : 'Catalog is already clean',
-        count > 0
+        changedCount > 0 ? 'success' : 'info',
+        changedCount > 0 ? `Cleaned ${changedCount} services` : 'Catalog is already clean',
+        changedCount > 0
           ? 'Provider brand names were automatically removed/replaced in your catalog.'
           : 'No services matched those provider names.'
       );
@@ -330,16 +340,15 @@ export function AdminProviderSyncView({
     if (services.length === 0) return;
     setClearingCatalog(true);
     try {
-      const BATCH_SIZE = 100;
-      for (let i = 0; i < services.length; i += BATCH_SIZE) {
-        const chunk = services.slice(i, i + BATCH_SIZE);
-        const batch = writeBatch(db);
-        chunk.forEach((s) => batch.delete(doc(db, 'services', s.serviceId)));
-        await batch.commit();
-      }
+      await clearCatalogChunks();
+      onServicesUpdated([]);
       onToast('info', 'Catalog cleared', 'All synced services have been removed.');
     } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, 'services');
+      onToast(
+        'error',
+        'Could not clear catalog',
+        err instanceof Error ? err.message : 'Please try again.'
+      );
     } finally {
       setClearingCatalog(false);
     }

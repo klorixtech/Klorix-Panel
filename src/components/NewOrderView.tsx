@@ -351,7 +351,13 @@ export function NewOrderView({
         tx.set(orderRef, newOrder);
       });
     } catch (dbErr) {
-      handleFirestoreError(dbErr, OperationType.WRITE, `orders/${orderId}`);
+      const raw = dbErr instanceof Error ? dbErr.message : String(dbErr);
+      if (/quota|resource-exhausted/i.test(raw)) {
+        throw new Error(
+          'Firebase Firestore daily free quota is temporarily full. It resets automatically at midnight PT (or upgrade Firebase to Blaze plan).'
+        );
+      }
+      throw new Error(raw || 'Could not save order to database.');
     }
 
     return { providerOrderId, chargeUsd: charge };

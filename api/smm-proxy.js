@@ -8,6 +8,7 @@ const GOOGLE_CERTS_URL =
 
 let certCache = null;
 let providerCache = null;
+const adminCache = new Map();
 
 function base64UrlDecode(segment) {
   const pad = segment.length % 4 === 0 ? '' : '='.repeat(4 - (segment.length % 4));
@@ -89,39 +90,85 @@ async function verifyFirebaseIdToken(authHeader) {
 }
 
 async function checkIsAdmin(uid, idToken) {
-  if (!uid || !/^[a-zA-Z0-9_-]{1,128}$/.test(uid)) return false;
+  if (!uid || !/^[a-zA-Z0-9_-]{1,128}$/.test(uid)) {
+    return { isAdmin: false, quotaExceeded: false };
+  }
+
+  const now = Date.now();
+  const cached = adminCache.get(uid);
+  if (cached && cached.expiresAt > now) {
+    return { isAdmin: cached.isAdmin, quotaExceeded: false };
+  }
+
   try {
     const res = await fetch(`${FIRESTORE_BASE}/admins/${encodeURIComponent(uid)}`, {
       headers: { Authorization: `Bearer ${idToken}` },
     });
-    return res.ok;
+
+    if (res.status === 429) {
+      return { isAdmin: false, quotaExceeded: true };
+    }
+
+    const isAdmin = res.ok;
+    adminCache.set(uid, {
+      isAdmin,
+      expiresAt: now + (isAdmin ? 10 * 60_000 : 2 * 60_000),
+    });
+    return { isAdmin, quotaExceeded: false };
   } catch {
-    return false;
+    return { isAdmin: false, quotaExceeded: false };
   }
 }
 
 async function fetchProviderFromFirestore(idToken) {
   const now = Date.now();
   if (providerCache && providerCache.expiresAt > now) {
-    return { apiUrl: providerCache.apiUrl, apiKey: providerCache.apiKey, rulesDenied: false };
+    return {
+      apiUrl: providerCache.apiUrl,
+      apiKey: providerCache.apiKey,
+      rulesDenied: false,
+      quotaExceeded: false,
+    };
   }
 
   const res = await fetch(`${FIRESTORE_BASE}/settings/provider`, {
     headers: { Authorization: `Bearer ${idToken}` },
   });
 
+  if (res.status === 429) {
+    if (providerCache && providerCache.apiUrl && providerCache.apiKey) {
+      return {
+        apiUrl: providerCache.apiUrl,
+        apiKey: providerCache.apiKey,
+        rulesDenied: false,
+        quotaExceeded: false,
+      };
+    }
+    return { apiUrl: '', apiKey: '', rulesDenied: false, quotaExceeded: true };
+  }
+
   if (res.status === 403) {
     if (providerCache && providerCache.apiUrl && providerCache.apiKey) {
-      return { apiUrl: providerCache.apiUrl, apiKey: providerCache.apiKey, rulesDenied: false };
+      return {
+        apiUrl: providerCache.apiUrl,
+        apiKey: providerCache.apiKey,
+        rulesDenied: false,
+        quotaExceeded: false,
+      };
     }
-    return { apiUrl: '', apiKey: '', rulesDenied: true };
+    return { apiUrl: '', apiKey: '', rulesDenied: true, quotaExceeded: false };
   }
 
   if (!res.ok) {
     if (providerCache && providerCache.apiUrl && providerCache.apiKey) {
-      return { apiUrl: providerCache.apiUrl, apiKey: providerCache.apiKey, rulesDenied: false };
+      return {
+        apiUrl: providerCache.apiUrl,
+        apiKey: providerCache.apiKey,
+        rulesDenied: false,
+        quotaExceeded: false,
+      };
     }
-    return { apiUrl: '', apiKey: '', rulesDenied: false };
+    return { apiUrl: '', apiKey: '', rulesDenied: false, quotaExceeded: false };
   }
 
   const doc = await res.json();
@@ -130,10 +177,10 @@ async function fetchProviderFromFirestore(idToken) {
   const apiKey = String((fields.apiKey && fields.apiKey.stringValue) || '').trim();
 
   if (apiUrl && apiKey) {
-    providerCache = { apiUrl, apiKey, expiresAt: now + 60_000 };
+    providerCache = { apiUrl, apiKey, expiresAt: now + 10 * 60_000 };
   }
 
-  return { apiUrl, apiKey, rulesDenied: false };
+  return { apiUrl, apiKey, rulesDenied: false, quotaExceeded: false };
 }
 
 function isPrivateOrReservedIp(ip) {
@@ -229,11 +276,21 @@ export async function handleStatelessSmmProxy(body, authHeader) {
   const suppliedUrl = String(body.url || body.apiUrl || '').trim();
   const suppliedKey = String(body.key || body.apiKey || '').trim();
 
-  // Verify Admin role when invoking admin-only actions or passing explicit credentials
-  const isAdmin =
-    adminOnlyActions.has(action) || Boolean(suppliedUrl && suppliedKey)
-      ? await checkIsAdmin(caller.uid, caller.token)
-      : false;
+  let isAdmin = false;
+  if (adminOnlyActions.has(action) || Boolean(suppliedUrl && suppliedKey)) {
+    const adminCheck = await checkIsAdmin(caller.uid, caller.token);
+    if (adminCheck.quotaExceeded) {
+      return {
+        status: 429,
+        data: {
+          error:
+            'Firebase Firestore daily free quota (Spark plan) was temporarily exceeded. Please wait for the daily reset or enable Blaze plan.',
+          code: 'FIRESTORE_QUOTA_EXCEEDED',
+        },
+      };
+    }
+    isAdmin = adminCheck.isAdmin;
+  }
 
   if (adminOnlyActions.has(action) && !isAdmin) {
     return { status: 403, data: { error: 'Administrator privileges required for this action.' } };
@@ -245,9 +302,19 @@ export async function handleStatelessSmmProxy(body, authHeader) {
   if (isAdmin && suppliedUrl && suppliedKey) {
     rawUrl = suppliedUrl;
     apiKey = suppliedKey;
-    providerCache = { apiUrl: rawUrl, apiKey, expiresAt: Date.now() + 60_000 };
+    providerCache = { apiUrl: rawUrl, apiKey, expiresAt: Date.now() + 10 * 60_000 };
   } else {
     const stored = await fetchProviderFromFirestore(caller.token);
+    if (stored.quotaExceeded) {
+      return {
+        status: 429,
+        data: {
+          error:
+            'Firebase Firestore daily free quota (Spark plan) was temporarily exceeded. Please wait for reset or upgrade to Blaze.',
+          code: 'FIRESTORE_QUOTA_EXCEEDED',
+        },
+      };
+    }
     if (stored.rulesDenied) {
       return {
         status: 503,

@@ -125,17 +125,20 @@ export async function retryWaitingOrderDispatch(
 
     return { dispatched: false, error: 'Provider did not return an order ID yet.' };
   } catch (err) {
-    const msg = err instanceof Error ? err.message : 'Provider dispatch retry pending';
-    // ALWAYS keep as Pending on retry (never auto-cancel waiting orders due to $0 provider balance!)
-    await updateDoc(doc(db, 'orders', order.orderId), {
-      providerOrderId: '',
-      status: 'Pending',
-      needsDispatch: true,
-      providerError: msg.slice(0, 240),
-      retryCount: (Number(order.retryCount) || 0) + 1,
-      lastRetryAt: now,
-      updatedAt: now,
-    }).catch(() => {});
+    const msg = (err instanceof Error ? err.message : 'Provider dispatch retry pending').slice(0, 240);
+    // ALWAYS keep as Pending on retry (never auto-cancel waiting orders due to $0 provider balance!).
+    // Only write to Firestore when the error message changes to preserve Spark free tier writes.
+    if (order.providerError !== msg || order.needsDispatch !== true) {
+      await updateDoc(doc(db, 'orders', order.orderId), {
+        providerOrderId: '',
+        status: 'Pending',
+        needsDispatch: true,
+        providerError: msg,
+        retryCount: (Number(order.retryCount) || 0) + 1,
+        lastRetryAt: now,
+        updatedAt: now,
+      }).catch(() => {});
+    }
     return { dispatched: false, error: msg };
   }
 }

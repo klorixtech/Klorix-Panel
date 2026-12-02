@@ -27,6 +27,7 @@ import {
 } from './lib/firebase';
 import { formatUsdCompact } from './lib/platforms';
 import { syncProviderServices } from './lib/serviceSync';
+import { loadCatalogServices } from './lib/catalogStore';
 import { runOrderAutoSyncCycle } from './lib/orderAutoSync';
 import { smmApiClient } from './lib/apiClient';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -214,23 +215,8 @@ function KlorixAppInner() {
       )
     );
 
-    // 3. Live Services Catalog (client-side sorted by sortOrder so zero Firestore index needed)
-    unsubs.push(
-      onSnapshot(
-        collection(db, 'services'),
-        (snap) => {
-          const list: SmmService[] = [];
-          snap.forEach((docSnap) => list.push(docSnap.data() as SmmService));
-          list.sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
-          setServices(list);
-        },
-        (err) => {
-          if (isPermissionDeniedError(err)) {
-            handleFirestoreError(err, OperationType.LIST, 'services');
-          }
-        }
-      )
-    );
+    // 3. Services Catalog is loaded cleanly via compact `catalogChunks` + localStorage cache
+    // (reduces Firestore reads from 8,000+ per page load down to 0-14 reads!)
 
     // 4. Orders (All orders for Admin, strictly own orders for Member)
     const ordersQuery = isAdmin
@@ -327,6 +313,28 @@ function KlorixAppInner() {
     };
   }, [firebaseUser, profile?.uid, profile?.role]);
 
+  // Quota-safe Services Catalog loader (0 Firestore reads on cache hit, ~14 reads when Admin syncs)
+  useEffect(() => {
+    if (!firebaseUser || !profile) return;
+    let cancelled = false;
+
+    loadCatalogServices(pricing.lastSyncedAt || undefined)
+      .then((list) => {
+        if (!cancelled) {
+          setServices(list);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled && !isPermissionDeniedError(err)) {
+          console.error('Failed to load catalog chunks:', err);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [firebaseUser, profile?.uid, pricing.lastSyncedAt]);
+
   // Automatic Scheduled Price & Catalog Sync every N days when Admin opens panel
   useEffect(() => {
     if (!profile || profile.role !== 'admin') return;
@@ -355,6 +363,7 @@ function KlorixAppInner() {
         onProgress: setSyncProgress,
       })
         .then((res) => {
+          setServices(res.services);
           addToast(
             'success',
             'Scheduled auto-sync complete',
@@ -371,7 +380,7 @@ function KlorixAppInner() {
   useEffect(() => {
     if (!profile) return;
     const isAdminUser = profile.role === 'admin';
-    const intervalMs = 30_000;
+    const intervalMs = 45_000;
 
     const tick = async () => {
       if (orderSyncBusyRef.current) return;
@@ -634,6 +643,7 @@ function KlorixAppInner() {
               syncLogs={syncLogs}
               syncProgress={syncProgress}
               onSyncProgress={setSyncProgress}
+              onServicesUpdated={setServices}
               onToast={addToast}
             />
           )}

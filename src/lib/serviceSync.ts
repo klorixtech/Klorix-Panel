@@ -1,6 +1,7 @@
-import { collection, doc, getDocs, setDoc, writeBatch } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from './firebase';
+import { doc, setDoc } from 'firebase/firestore';
+import { db } from './firebase';
 import { smmApiClient } from './apiClient';
+import { loadCatalogServices, saveCatalogChunks } from './catalogStore';
 import {
   detectPlatform,
   emptyPlatformCounts,
@@ -35,7 +36,7 @@ export function parseBrandFilterTerms(raw?: string): string[] {
     .split(/[,\n]+/)
     .map((t) => t.trim())
     .filter((t) => t.length >= 2)
-    .sort((a, b) => b.length - a.length); // longer phrases first (e.g. my.smmgen.com before smmgen)
+    .sort((a, b) => b.length - a.length);
 }
 
 /**
@@ -57,7 +58,6 @@ export function cleanProviderBrandText(
     cleaned = cleaned.replace(regex, replacement);
   }
 
-  // Tidy leftover empty brackets, repeated separators, or stray dashes
   cleaned = cleaned
     .replace(/\[\s*\]/g, '')
     .replace(/\(\s*\)/g, '')
@@ -75,42 +75,66 @@ export async function cleanExistingCatalogBrands(
   services: SmmService[],
   blockedWordsRaw: string,
   replaceWith = ''
-): Promise<number> {
+): Promise<{ changedCount: number; updatedServices: SmmService[] }> {
   const terms = parseBrandFilterTerms(blockedWordsRaw);
-  if (terms.length === 0) return 0;
+  if (terms.length === 0) {
+    return { changedCount: 0, updatedServices: services };
+  }
 
-  const changed: SmmService[] = [];
+  let changedCount = 0;
   const now = Date.now();
 
-  for (const svc of services) {
+  const updatedServices = services.map((svc) => {
     const nextName = cleanProviderBrandText(svc.name, blockedWordsRaw, replaceWith).slice(0, 290);
     const nextCategory = cleanProviderBrandText(svc.category, blockedWordsRaw, replaceWith).slice(
       0,
       190
     );
     if (nextName !== svc.name || nextCategory !== svc.category) {
-      changed.push({
+      changedCount += 1;
+      return {
         ...svc,
         name: nextName,
         category: nextCategory,
         updatedAt: now,
-      });
+      };
     }
+    return svc;
+  });
+
+  if (changedCount > 0) {
+    await saveCatalogChunks(updatedServices, now);
+    await setDoc(
+      doc(db, 'settings', 'pricing'),
+      {
+        lastSyncedAt: now,
+        updatedAt: new Date(now).toISOString(),
+      },
+      { merge: true }
+    );
   }
 
-  const BATCH_SIZE = 50;
-  for (let i = 0; i < changed.length; i += BATCH_SIZE) {
-    const chunk = changed.slice(i, i + BATCH_SIZE);
-    const batch = writeBatch(db);
-    chunk.forEach((svc) => batch.set(doc(db, 'services', svc.serviceId), svc, { merge: true }));
-    try {
-      await batch.commit();
-    } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, 'services');
-    }
-  }
+  return { changedCount, updatedServices };
+}
 
-  return changed.length;
+export async function toggleCatalogServiceEnabled(
+  services: SmmService[],
+  serviceId: string
+): Promise<SmmService[]> {
+  const now = Date.now();
+  const updated = services.map((svc) =>
+    svc.serviceId === serviceId ? { ...svc, enabled: !svc.enabled, updatedAt: now } : svc
+  );
+  await saveCatalogChunks(updated, now);
+  await setDoc(
+    doc(db, 'settings', 'pricing'),
+    {
+      lastSyncedAt: now,
+      updatedAt: new Date(now).toISOString(),
+    },
+    { merge: true }
+  );
+  return updated;
 }
 
 export interface SyncOptions {
@@ -130,14 +154,15 @@ export interface SyncResult {
   updated: number;
   removed: number;
   total: number;
+  services: SmmService[];
   platformCounts: Record<PlatformKey, number>;
 }
 
 /**
  * Fetches all services from the configured PerfectPanel v2 provider API,
- * categorizes them cleanly by social platform (Facebook, Instagram, TikTok, etc.),
- * imports/updates them gradually in sequential Firestore batches with real-time progress,
- * and removes any discontinued services dropped by the provider.
+ * categorizes them cleanly by social platform, sorts popular-first,
+ * and packs them into ~10-15 compact Firestore chunks (`catalogChunks`)—
+ * reducing Firestore reads/writes by 99.8% so Spark free tier never runs out of quota!
  */
 export async function syncProviderServices(options: SyncOptions): Promise<SyncResult> {
   const {
@@ -165,22 +190,25 @@ export async function syncProviderServices(options: SyncOptions): Promise<SyncRe
     currentServiceName: 'Connecting to SMM Provider API...',
   });
 
-  // 1. Fetch live services list from provider via secure server proxy
+  // 1. Fetch live services list from provider via /api/smm-proxy
   const rawList = await smmApiClient.fetchServices(apiUrl, apiKey);
   if (!Array.isArray(rawList)) {
     throw new Error('Provider returned an unexpected format. Expected a JSON array of services.');
   }
 
-  // 2. Load existing catalog from Firestore to detect updates & discontinued services
-  let existingMap = new Map<string, SmmService>();
+  if (signal?.aborted) {
+    throw new Error('Service sync was cancelled by administrator.');
+  }
+
+  // 2. Load previous chunked catalog (~14 reads max) to preserve enabled toggles & compute diffs
+  const existingMap = new Map<string, SmmService>();
   try {
-    const existingSnap = await getDocs(collection(db, 'services'));
-    existingSnap.forEach((docSnap) => {
-      const item = docSnap.data() as SmmService;
-      existingMap.set(docSnap.id, item);
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, 'services');
+    const prevList = await loadCatalogServices();
+    for (const item of prevList) {
+      existingMap.set(item.serviceId, item);
+    }
+  } catch {
+    // Safe fallback if catalogChunks doesn't exist yet
   }
 
   // 3. Normalize, strictly classify by platform, and sort popular-first
@@ -226,110 +254,63 @@ export async function syncProviderServices(options: SyncOptions): Promise<SyncRe
     });
   }
 
-  // Sort Popular-First per Platform -> Category -> Affordable/Popular services first
+  const incomingIds = new Set(rawNormalized.map((s) => s.serviceId));
+
+  // If keep-discontinued was selected, keep old services not in provider response
+  if (!removeDiscontinued) {
+    existingMap.forEach((oldSvc, docId) => {
+      if (!incomingIds.has(docId)) {
+        rawNormalized.push(oldSvc);
+      }
+    });
+  }
+
   const normalized = sortServicesPopularFirst(rawNormalized);
+  let added = 0;
+  let updated = 0;
 
   normalized.forEach((svc, idx) => {
     svc.sortOrder = idx + 1;
+    platformCounts[svc.platform] += 1;
+    const prev = existingMap.get(svc.serviceId);
+    if (!prev) {
+      added += 1;
+    } else if (
+      prev.providerRate !== svc.providerRate ||
+      prev.min !== svc.min ||
+      prev.max !== svc.max ||
+      prev.name !== svc.name ||
+      prev.category !== svc.category ||
+      prev.platform !== svc.platform
+    ) {
+      updated += 1;
+    }
   });
 
-  // 4. Write services sequentially in gradual batches so UI progresses smoothly
-  const BATCH_SIZE = 30;
-  let added = 0;
-  let updated = 0;
-  let processed = 0;
-  const incomingIds = new Set<string>();
-
-  for (let i = 0; i < normalized.length; i += BATCH_SIZE) {
-    if (signal?.aborted) {
-      throw new Error('Service sync was cancelled by administrator.');
-    }
-
-    const chunk = normalized.slice(i, i + BATCH_SIZE);
-    const batch = writeBatch(db);
-
-    for (const svc of chunk) {
-      incomingIds.add(svc.serviceId);
-      const prev = existingMap.get(svc.serviceId);
-      if (!prev) {
-        added += 1;
-      } else if (
-        prev.providerRate !== svc.providerRate ||
-        prev.min !== svc.min ||
-        prev.max !== svc.max ||
-        prev.name !== svc.name ||
-        prev.category !== svc.category ||
-        prev.platform !== svc.platform
-      ) {
-        updated += 1;
-      }
-
-      platformCounts[svc.platform] += 1;
-      batch.set(doc(db, 'services', svc.serviceId), svc, { merge: true });
-    }
-
-    try {
-      await batch.commit();
-    } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, 'services');
-    }
-
-    processed += chunk.length;
-    onProgress?.({
-      active: true,
-      phase: 'writing',
-      processed,
-      total: normalized.length,
-      added,
-      updated,
-      removed: 0,
-      platformCounts: { ...platformCounts },
-      currentServiceName: chunk[chunk.length - 1]?.name || '',
-    });
-
-    // Brief yield for smooth progressive UI rendering
-    await new Promise((resolve) => setTimeout(resolve, 60));
-  }
-
-  // 5. Remove discontinued services no longer returned by the provider API
   let removed = 0;
   if (removeDiscontinued) {
-    const staleIds: string[] = [];
     existingMap.forEach((_svc, docId) => {
-      if (!incomingIds.has(docId)) {
-        staleIds.push(docId);
-      }
+      if (!incomingIds.has(docId)) removed += 1;
     });
-
-    if (staleIds.length > 0) {
-      onProgress?.({
-        active: true,
-        phase: 'cleaning',
-        processed: normalized.length,
-        total: normalized.length,
-        added,
-        updated,
-        removed: 0,
-        platformCounts: { ...platformCounts },
-        currentServiceName: `Removing ${staleIds.length} discontinued services...`,
-      });
-
-      for (let i = 0; i < staleIds.length; i += BATCH_SIZE) {
-        const chunk = staleIds.slice(i, i + BATCH_SIZE);
-        const batch = writeBatch(db);
-        chunk.forEach((docId) => batch.delete(doc(db, 'services', docId)));
-        try {
-          await batch.commit();
-        } catch (err) {
-          handleFirestoreError(err, OperationType.DELETE, 'services');
-        }
-        removed += chunk.length;
-      }
-    }
   }
 
-  // 6. Persist sync timestamp & audit log
+  onProgress?.({
+    active: true,
+    phase: 'writing',
+    processed: Math.floor(normalized.length / 2),
+    total: normalized.length,
+    added,
+    updated,
+    removed,
+    platformCounts: { ...platformCounts },
+    currentServiceName: `Packing ${normalized.length.toLocaleString()} services into compact Firestore chunks...`,
+  });
+
+  // 4. Write all services into ~14 compact Firestore documents (saves 99.8% quota!)
   const completedAt = Date.now();
+  await saveCatalogChunks(normalized, completedAt);
+
+  // 5. Persist sync timestamp & audit log
   try {
     await setDoc(
       doc(db, 'settings', 'pricing'),
@@ -381,6 +362,7 @@ export async function syncProviderServices(options: SyncOptions): Promise<SyncRe
     updated,
     removed,
     total: normalized.length,
+    services: normalized,
     platformCounts,
   };
 }

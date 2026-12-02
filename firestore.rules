@@ -224,5 +224,11 @@ service cloud.firestore {
         && incoming().userEmail is string && incoming().userEmail.size() <= 200;
       allow delete: if isAdmin() || (isSignedIn() && resource != null && resource.data.userId == request.auth.uid);
     }
+
+    // 11. Compact chunked SMM services catalog (~10-15 docs total instead of 8,000+ docs)
+    match /catalogChunks/{chunkId} {
+      allow get, list: if isSignedIn();
+      allow create, update, delete: if isValidId(chunkId) && isAdmin();
+    }
   }
 }
